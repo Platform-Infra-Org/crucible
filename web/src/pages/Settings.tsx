@@ -9,6 +9,8 @@ import { THEMES } from '../theme/theme'
 export function SettingsPage() {
   const { me, setPrefs } = useMe()
   const theme = me.user.theme || me.default_theme
+  const save = (t: string, calm: boolean) =>
+    setPrefs(t, calm).catch((e: Error) => toast(`Your look was not saved: ${e.message}`))
   return (
     <section className="page">
       <h1>Settings</h1>
@@ -16,7 +18,7 @@ export function SettingsPage() {
       <h2 id="theme-h">Theme</h2>
       <div className="themes" role="radiogroup" aria-label="Theme">
         {THEMES.map((t) => (
-          <button key={t.id} role="radio" aria-checked={theme === t.id} onClick={() => setPrefs(t.id, me.user.calm_motion)}>
+          <button key={t.id} role="radio" aria-checked={theme === t.id} onClick={() => save(t.id, me.user.calm_motion)}>
             <span className="swatch-preview" data-theme={t.id} />
             <strong>{t.name}</strong>
             <small className="muted">{t.hint}</small>
@@ -27,7 +29,7 @@ export function SettingsPage() {
       <section className="panel" aria-labelledby="motion-h">
       <h2 id="motion-h">Motion</h2>
       <label>
-        <input type="checkbox" checked={me.user.calm_motion} onChange={(e) => setPrefs(theme, e.target.checked)} /> Calm forge (turn off animations)
+        <input type="checkbox" checked={me.user.calm_motion} onChange={(e) => save(theme, e.target.checked)} /> Calm forge (turn off animations)
       </label>
       </section>
       <NotificationSettings />

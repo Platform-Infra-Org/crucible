@@ -88,7 +88,8 @@ test('a scorer grades a free-text answer and a lab submission; the trainee sees 
   // All human items scored: module 2 unlocks. The trainee runs the lab on their laptop and submits the review task.
   await trainee.goto('/p/forge/forge-301')
   await expect(trainee.getByTestId('module-02-review-lab')).toHaveAttribute('data-locked', 'false')
-  await trainee.getByRole('link', { name: 'Connect your laptop' }).click()
+  await trainee.locator('.user-button').click()
+  await trainee.getByRole('dialog', { name: 'Your user card' }).getByRole('link', { name: 'Connect your laptop' }).click()
   await trainee.getByRole('button', { name: 'Generate pairing token' }).click()
   const token = (await trainee.getByTestId('pairing-token').textContent())!.trim()
   agent = spawn(process.env.CRUCIBLE_AGENT!, ['agent', '--server', 'http://localhost:8080'], { stdio: 'inherit', env: { ...process.env, CRUCIBLE_TOKEN: token } })

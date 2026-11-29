@@ -36,7 +36,8 @@ test('a trainee completes Forge 101 using only a local lab', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Hearth' })).toBeVisible()
 
   // Pair the laptop agent
-  await page.getByRole('link', { name: 'Connect your laptop' }).click()
+  await page.locator('.user-button').click()
+  await page.getByRole('dialog', { name: 'Your user card' }).getByRole('link', { name: 'Connect your laptop' }).click()
   await page.getByRole('button', { name: 'Generate pairing token' }).click()
   const token = (await page.getByTestId('pairing-token').textContent())!.trim()
   agent = spawn(process.env.CRUCIBLE_AGENT!, ['agent', '--server', 'http://localhost:8080'], { stdio: 'inherit', env: { ...process.env, CRUCIBLE_TOKEN: token } })

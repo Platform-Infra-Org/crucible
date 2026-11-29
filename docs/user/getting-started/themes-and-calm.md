@@ -6,7 +6,7 @@ order: 30
 ---
 # Themes and calm mode
 
-**Settings** in the top bar is where you make Crucible yours. Changes save at once and follow you to any browser.
+**Settings** in your user card (your name at the top right) is where you make Crucible yours. Changes save at once and follow you to any browser.
 
 ## Themes
 

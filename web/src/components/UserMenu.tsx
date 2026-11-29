@@ -21,7 +21,7 @@ const MOTES = [
 ]
 
 // UserMenu is the person's icon and name at the right of the top bar. It opens their user card: who they are, the
-// teams they are on (each a link to its page), the icon they show, and the way to Settings and out.
+// teams they are on (each a link to its page), the icon they show, and the way to Settings, Connect your laptop and out.
 export function UserMenu() {
   const { me, setAvatar } = useMe()
   const [open, setOpen] = useState(false)
@@ -126,6 +126,7 @@ export function UserMenu() {
 
           <div className="row user-card-foot">
             <Link to="/settings" onClick={() => setOpen(false)}>Settings</Link>
+            <Link to="/connect" onClick={() => setOpen(false)}>Connect your laptop</Link>
             <span className="spacer" />
             <button type="button" className="ghost" onClick={changeUser}>Change user</button>
             <button type="button" className="ghost" onClick={logout}>Log out</button>

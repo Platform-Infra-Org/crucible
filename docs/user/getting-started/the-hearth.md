@@ -20,8 +20,9 @@ The Hearth is your home in Crucible: everything you are working on, and how far 
 
 ## Finding more trainings
 
-**Trainings** in the top bar lists every training on this Crucible, with its estimated hours and number of modules.
-Where you are already a participant, **Open** takes you in. Ask the people who run a training to make you one.
+**Trainings** in the top bar lists every training on this Crucible, with its estimated hours and number of modules. **Your trainings** comes first:
+**Open** takes you in (with the team's name when more than one team has you on it). **Other trainings** names the team
+that runs each one; ask them to make you a participant.
 
 ## Help on any page
 

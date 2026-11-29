@@ -22,6 +22,7 @@ type CatalogEntry struct {
 	Modules        int       `json:"modules"`
 	Enrolled       []TeamRef `json:"enrolled"` // the teams you take it through
 	Available      bool      `json:"available"`
+	Owner          *TeamRef  `json:"owner,omitempty"` // the team that runs it; nil when none does
 }
 
 // Catalog is the global training catalog: titles and descriptions from each training's branch head, plus the teams
@@ -38,6 +39,9 @@ func (s *Service) Catalog(u *auth.User) ([]CatalogEntry, error) {
 	out := []CatalogEntry{}
 	for _, id := range slices.Sorted(maps.Keys(st.Platform.Trainings)) {
 		c := CatalogEntry{ID: id, Title: id, Enrolled: mine[id]}
+		if t, _ := st.Platform.Owner(id); t != nil {
+			c.Owner = &TeamRef{ID: t.ID, Name: t.Name}
+		}
 		if c.Enrolled == nil {
 			c.Enrolled = []TeamRef{}
 		}

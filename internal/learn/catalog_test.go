@@ -18,6 +18,9 @@ func TestCatalogListsEveryTrainingAndYourTeams(t *testing.T) {
 	if f101 == nil || !f101.Available || f101.Modules != 3 || len(f101.Enrolled) != 1 || f101.Enrolled[0].ID != "forge" {
 		t.Fatalf("forge-101 entry %+v", f101)
 	}
+	if f101.Owner == nil || f101.Owner.ID != "forge" {
+		t.Fatalf("forge-101 is owned by forge: %+v", f101.Owner)
+	}
 	cat, _ = s.Catalog(leader)
 	for _, c := range cat {
 		if len(c.Enrolled) != 0 {

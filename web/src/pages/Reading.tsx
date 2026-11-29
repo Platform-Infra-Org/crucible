@@ -1,6 +1,8 @@
 import { memo, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api } from '../api'
+import type { Outline } from '../types'
+import { nextStep } from '../lib/next'
 import { useFetch } from '../useFetch'
 import { ErrorBox } from '../components/ErrorBox'
 import { Loader } from '../components/Loader'
@@ -39,7 +41,9 @@ export function ReadingPage() {
     setErr(undefined)
     try {
       await api(`${path}/read`, { method: 'POST' })
-      nav(`/p/${team}/${training}`)
+      const home = `/p/${team}/${training}`
+      const o = await api<Outline>(`/api/programs/${team}/${training}`).catch(() => undefined)
+      nav((o && nextStep(o, `${home}/m`, { module: module!, kind: 'reading', id: item! })?.path) || home)
     } catch (e) {
       setErr((e as Error).message)
       setBusy(false)
@@ -51,7 +55,7 @@ export function ReadingPage() {
       <Link className="action back" to={`/p/${team}/${training}`}>Back to the training</Link>
       <ReadingBody text={data.markdown} assetBase={`/api/programs/${team}/${training}/assets`} />
       {err && <p className="error" role="alert">{err}</p>}
-      <button className="primary" disabled={busy} onClick={markRead}>Mark as read</button>
+      <button className="primary" disabled={busy} onClick={markRead}>Mark as read and continue</button>
     </article>
   )
 }

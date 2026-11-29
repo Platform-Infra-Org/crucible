@@ -48,8 +48,7 @@ test('a content edit is reviewed and merged; the trainee earns a badge; senior a
   await trainee.getByRole('link', { name: 'A Spark' }).click()
   await expect(trainee.getByText(`The anvil remembers ${run}.`)).toBeVisible()
   await expect(trainee.getByRole('progressbar', { name: 'Reading progress' })).toBeVisible()
-  await trainee.getByRole('button', { name: 'Mark as read' }).click()
-  await trainee.getByTestId('module-01-sparks').getByRole('link', { name: 'Quiz' }).click()
+  await trainee.getByRole('button', { name: 'Mark as read and continue' }).click() // lands on the module's quiz
   await trainee.getByLabel('Hot iron').check()
   await trainee.getByRole('button', { name: 'Submit answers' }).click()
   await expect(trainee.getByRole('status').filter({ hasText: 'Passed' })).toBeVisible()

@@ -37,4 +37,5 @@ left.
 ## Readings
 
 Open a reading and work through it; the bar at the top shows how far you have scrolled. When you are done, choose
-**Mark as read**. That is what forges the reading.
+**Mark as read and continue**. That forges the reading and takes you to the next item that is waiting for you, or back
+to the training when nothing is left.

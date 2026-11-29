@@ -48,8 +48,7 @@ test('a trainee completes Forge 101 using only a local lab', async ({ page }) =>
   await page.getByRole('link', { name: /Forge 101/ }).click()
   await expect(page.getByTestId('module-02-first-lab')).toHaveAttribute('data-locked', 'true')
   await page.getByRole('link', { name: 'How We Work' }).click()
-  await page.getByRole('button', { name: 'Mark as read' }).click()
-  await page.getByTestId('module-01-welcome').getByRole('link', { name: 'Quiz' }).click()
+  await page.getByRole('button', { name: 'Mark as read and continue' }).click() // lands on the module's quiz
 
   // A question's title sits inside its box: the legend must not ride the fieldset's top border.
   const q = page.locator('fieldset.question').first()
@@ -71,8 +70,7 @@ test('a trainee completes Forge 101 using only a local lab', async ({ page }) =>
   await page.getByRole('link', { name: 'Back to the training' }).first().click()
   await expect(page.getByTestId('module-02-first-lab')).toHaveAttribute('data-locked', 'false')
   await page.getByRole('link', { name: 'Before the Lab' }).click()
-  await page.getByRole('button', { name: 'Mark as read' }).click()
-  await page.getByTestId('module-02-first-lab').getByRole('link', { name: 'Lab', exact: true }).click()
+  await page.getByRole('button', { name: 'Mark as read and continue' }).click() // lands on the module's lab
   // the lobby centres its title, and the molten rule under it with it
   const rule = await page.locator('.lobby h1').evaluate((h) => { const s = getComputedStyle(h, '::after'); return [parseFloat(s.marginLeft), parseFloat(s.marginRight)] })
   expect(rule[0]).toBeGreaterThan(0)

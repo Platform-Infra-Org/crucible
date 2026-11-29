@@ -1,4 +1,4 @@
-import type { QuizResult } from '../types'
+import type { PublicQuestion, QuizResult } from '../types'
 
 // score/max are this attempt; percent/passed/status are quiz-wide (best instant + scored human answers).
 // An earlier passing attempt must not make a failing one look like a win.
@@ -15,4 +15,20 @@ export function resultMessage(r: QuizResult, threshold: number): string {
   return attemptPassed(r, threshold)
     ? 'Choices scored. Answer the questions a person scores below.'
     : `Not yet: your choices scored ${attemptPct}%. Reheat and try again.`
+}
+
+// How many instant questions have no answer yet (order lists always carry an answer).
+export function unanswered(questions: PublicQuestion[], answers: Record<string, unknown>): number {
+  return questions.filter((q) => {
+    if (q.human) return false
+    const a = answers[q.id]
+    switch (q.type) {
+      case 'single': return a === undefined
+      case 'multi': return a === undefined || (a as unknown[]).length === 0
+      case 'exact':
+      case 'regex': return ((a as string | undefined) ?? '').trim() === ''
+      case 'match': return ((a as number[] | undefined) ?? [-1]).includes(-1)
+      default: return false
+    }
+  }).length
 }

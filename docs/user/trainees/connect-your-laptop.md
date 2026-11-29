@@ -23,7 +23,8 @@ the same machine can't read it from the process list. The token is shown once; g
 ## One agent at a time
 
 A new token replaces the old one, and the old one stops working. Run one agent per account: starting it on another
-laptop disconnects this one.
+laptop disconnects this one. While your agent is connected, **Generate pairing token** asks you to confirm first,
+because a new token disconnects it until you run the new command.
 
 ## Revoking
 

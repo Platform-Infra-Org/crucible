@@ -159,7 +159,7 @@ export function LabPage() {
           ))}
         </div>
       )}
-      {lab?.state === 'failed' && <p className="error">The lab failed to start: {lab.error}</p>}
+      {lab?.state === 'failed' && <p className="error" role="alert">The lab failed to start: {lab.error}</p>}
       {pending && lab && (
         <div className="request" role="status" data-testid="request-status">
           <p>
@@ -186,7 +186,7 @@ export function LabPage() {
         </p>
       )}
       {info.blocked && <p className="warn">{info.blocked}</p>}
-      {startErr && <p className="error">{startErr}</p>}
+      {startErr && <p className="error" role="alert">{startErr}</p>}
       {!pending && cluster && <ClusterPick contexts={info.contexts ?? []} value={kubeContext} onChange={setKubeContext} clusterWide={!!info.cluster_wide} consent={consent} onConsent={setConsent} />}
       {!pending && (
         <button className="primary big" disabled={!info.runtime_ready || !!info.blocked || starting || !canStart} onClick={start}>

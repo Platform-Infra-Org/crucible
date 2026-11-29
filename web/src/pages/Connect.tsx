@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useFetch } from '../useFetch'
+import { toast } from '../lib/alerts'
 
 export function ConnectPage() {
   const [cmd, setCmd] = useState<{ token: string; command: string }>()
@@ -26,7 +27,8 @@ export function ConnectPage() {
         <li>Generate a pairing token. A new token revokes the previous one. Run one agent per account: starting it on another laptop stops this one.</li>
         <li>Run the command below and leave it running while you do labs.</li>
       </ol>
-      <button className="primary" onClick={async () => {
+      <button className={status?.online ? 'ghost' : 'primary'} onClick={async () => {
+        if (status?.online && !window.confirm('Your agent is connected now. A new token disconnects it until you run the new command. Generate one anyway?')) return
         setErr(undefined)
         try {
           setCmd(await api('/api/agent/tokens', { method: 'POST' }))
@@ -53,7 +55,7 @@ export function ConnectPage() {
           <p className="muted">
             Token (shown once): <code data-testid="pairing-token">{cmd.token}</code>
           </p>
-          <button className="ghost" onClick={() => navigator.clipboard.writeText(cmd.command)}>Copy command</button>
+          <button className="ghost" onClick={() => navigator.clipboard.writeText(cmd.command).then(() => toast('Command copied.'), () => toast('Could not copy: select the command and copy it by hand.'))}>Copy command</button>
         </>
       )}
     </section>

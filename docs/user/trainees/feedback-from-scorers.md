@@ -14,7 +14,7 @@ Some of your work is scored by a person, a scorer, on the Anvil:
 
 ## Waiting
 
-Until a scorer decides, the item shows *Awaiting the hammer* and doesn't count yet. Scorers get an email when your work
+Until a scorer decides, the item shows *Waiting for a scorer* and doesn't count yet. Scorers get an email when your work
 arrives, and you get one when they decide.
 
 ## Scored

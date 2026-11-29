@@ -48,7 +48,7 @@ test('a scorer grades a free-text answer and a lab submission; the trainee sees 
   await log.getByRole('button', { name: 'Submit for scoring' }).click()
   await expect(log.getByTestId('feedback')).toContainText('Waiting for a scorer')
   await trainee.getByRole('link', { name: 'Back to the training' }).first().click()
-  await expect(trainee.getByTestId('module-01-temper')).toContainText('Awaiting the hammer')
+  await expect(trainee.getByTestId('module-01-temper')).toContainText('Waiting for a scorer')
   await expect(trainee.getByTestId('module-02-review-lab')).toHaveAttribute('data-locked', 'true')
 
   // The senior scores the free-text answer, returns the screenshot for rework and signs off the live demo.

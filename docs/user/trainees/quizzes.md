@@ -28,7 +28,7 @@ Some questions are scored by a person on the Anvil, marked *scored by a person*:
 - **Live sign-offs**: you show a scorer your work in person, and they mark it passed. There is nothing to submit.
 
 While a person still has to score something, the quiz shows *Waiting on the anvil* and the item is
-*Awaiting the hammer*. See [Feedback from scorers](/docs/trainees/feedback-from-scorers).
+*Waiting for a scorer*. See [Feedback from scorers](/docs/trainees/feedback-from-scorers).
 
 ## Terminal questions
 

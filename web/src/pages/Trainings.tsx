@@ -28,7 +28,7 @@ export function TrainingsPage() {
         <p key={t.id}><Link className="action" to={`/p/${t.id}/${c.id}`}>{c.enrolled.length > 1 ? `Open (${t.name})` : 'Open'}</Link></p>
       ))}
       {c.enrolled.length === 0 && (c.owner
-        ? <p className="muted">Run by {c.owner.name}: ask them to make you a participant.</p>
+        ? <p className="muted">Run by {c.owner}: ask them to make you a participant.</p>
         : <p className="muted">No team runs this training yet.</p>)}
     </article>
   )

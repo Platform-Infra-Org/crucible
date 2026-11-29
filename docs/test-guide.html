@@ -482,7 +482,7 @@ $DC exec api rm -f /data/ssh/known_hosts</code></pre></div>
               <p class="expect"><b>Expect</b>the trainee sees the feedback; a returned answer can be sent again; a scored one is final (an admin can reset it from the Journey).</p></div></li>
           <li class="item" data-id="ln-rank"><label><input type="checkbox" id="c-ln-rank"><span class="t">Ranks and badges</span></label>
             <div class="body"><p>Finish Forge 102 as trainee. Then sign in as leader and open Team and Journey.</p>
-              <p class="expect"><b>Expect</b>the Hearth shows each training's card with your sword and a Start or Continue link, then <b>Your craft</b> (smith rank and experience) with a badge for Forge 102; the training page's progress bar reads "… forged · your sword: …"; the user card (your name, top right) shows the smith title and its meter; a rank-up moment on the Hearth when a sword or the smith rank rises, and a new smith rank also sends the rank-up notification. The leader sees the trainee's smith mark on Team and Journey, and the sword rank on each Journey row. Ranks never drop.</p></div></li>
+              <p class="expect"><b>Expect</b>the Hearth shows each training's card with your sword and a Start or Continue link (or <i>Finished.</i>), then <b>Your craft</b> (smith rank and experience) with a badge for Forge 102; the training page's progress bar reads "… forged · your sword: …"; the user card (your name, top right) shows the smith title and its meter; a rank-up moment on the Hearth when a sword or the smith rank rises, and a new smith rank also sends the rank-up notification. The leader sees the trainee's smith mark on Team and Journey, and the sword rank on each Journey row. Ranks never drop.</p></div></li>
           <li class="item" data-id="ln-mentor"><label><input type="checkbox" id="c-ln-mentor"><span class="t">Journey</span></label>
             <div class="body"><p>As leader and as senior: the team's Journey.</p>
               <p class="expect"><b>Expect</b>the heat map for the team's people, and flags for someone stuck or quiet. There is no <b>Mentor</b> link anywhere.</p></div></li>
@@ -492,6 +492,9 @@ $DC exec api rm -f /data/ssh/known_hosts</code></pre></div>
           <li class="item" data-id="ln-labstates"><label><input type="checkbox" id="c-ln-labstates"><span class="t">Lab states in words</span></label>
             <div class="body"><p>As trainee: open <b>Labs</b> with a lab running or ended.</p>
               <p class="expect"><b>Expect</b>the State column reads <i>Starting</i>, <i>Running</i>, <i>Ending</i>, <i>Ended</i>, <i>Waiting for approval</i> or <i>Failed to start</i>, never a raw code; the same words show on the Ledger and Approvals.</p></div></li>
+          <li class="item" data-id="ln-locked"><label><input type="checkbox" id="c-ln-locked"><span class="t">A locked module's address</span></label>
+            <div class="body"><p>In a linear training, paste the URL of a module that is still locked straight into the address bar.</p>
+              <p class="expect"><b>Expect</b><i>Not open yet</i> in plain words with <b>Back to the training</b>, and no <b>Try again</b>.</p></div></li>
           <li class="item" data-id="ln-retry"><label><input type="checkbox" id="c-ln-retry"><span class="t">Try again on a server error</span></label>
             <div class="body"><p>Stop the api (<code>docker compose stop api</code>) and reload a page, then start it again.</p>
               <p class="expect"><b>Expect</b><i>The forge sputtered</i> with <b>Back to the Hearth</b> and <b>Try again</b> side by side; <b>Try again</b> reloads once the api is back. A 4xx (for example a missing training) shows no <b>Try again</b>.</p></div></li>

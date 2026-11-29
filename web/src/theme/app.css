@@ -279,7 +279,7 @@ td.actions a.action::after { content: none; }
 .lede { font-size: 1.1rem; color: var(--muted); }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
 .card { display: block; padding: 1.25rem; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); color: var(--text); text-decoration: none; transition: transform 0.2s, box-shadow 0.2s; }
-.card:hover { transform: translateY(-3px); box-shadow: var(--glow); }
+.card:is(:hover, :focus-within) { transform: translateY(-3px); box-shadow: var(--glow); }
 .card-link { position: relative; }
 .card-link :is(h2, h3) a { color: inherit; text-decoration: none; }
 .card-link :is(h2, h3) a::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
@@ -540,10 +540,9 @@ ol.attempts .pre { margin: 0.25rem 0 0; }
 .rank-up { position: relative; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; padding: 0.75rem 1rem; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); box-shadow: var(--glow); overflow: hidden; }
 .hammer { display: inline-block; font-size: 1.6rem; transform-origin: 80% 80%; }
 .strike-glow { position: absolute; left: 1.2rem; top: 50%; width: 2rem; height: 2rem; margin-top: -1rem; border-radius: 50%; background: radial-gradient(var(--accent-2), transparent 70%); pointer-events: none; }
-/* heat shimmer on hovered cards; the calm rules above switch every animation off */
+/* heat shimmer on hovered or focused cards; the calm rules above switch every animation off */
 @keyframes shimmer { 0%, 100% { filter: none; } 50% { filter: brightness(1.07) saturate(1.15); } }
-.card:hover, .card:focus-visible { animation: shimmer 1.6s ease-in-out 2; }
-.forge-slot { min-height: 9rem; } /* reserve the rank card's space so it does not shift the page */
+.card:is(:hover, :focus-within) { animation: shimmer 1.6s ease-in-out 2; }
 
 /* journey heat map: glyph + label carry the meaning, colour only reinforces it */
 .journey-row { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 0.75rem 1rem; margin: 0.75rem 0; }
@@ -929,8 +928,6 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar { background: var(--danger); }
 .smith-mark.l3 > span[aria-hidden] { color: var(--accent); }
 .smith-mark.l4 > span[aria-hidden] { color: var(--accent-2); }
 .smith-mark.l5 > span[aria-hidden] { color: var(--spark); text-shadow: 0 0 6px var(--glow); }
-/* Your swords on the Hearth: one line per training. */
-/* A training's own sword, above its progress bar. */
 /* The experience meter inside the user card. */
 .user-card .molten-bar { margin-top: 0.6rem; }
 /* On the craft card the smith rank is the headline, not a footnote. */

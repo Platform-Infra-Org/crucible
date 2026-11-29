@@ -160,7 +160,7 @@ export type ContentEdit = {
   can_review: boolean; can_withdraw: boolean; author_smith?: SmithRef; reviewer_smith?: SmithRef
 }
 
-export type CatalogEntry = { id: string; title: string; description: string; estimated_hours: number; modules: number; enrolled: { id: string; name: string }[]; available: boolean; owner?: { id: string; name: string } }
+export type CatalogEntry = { id: string; title: string; description: string; estimated_hours: number; modules: number; enrolled: { id: string; name: string }[]; available: boolean; owner?: string }
 export type MyLab = { id: string; team: string; training: string; module: string; title: string; runtime: string; state: LabState; created_at: string; ends_at?: string; link: string }
 export type AdminSettings = {
   version: number; default_theme: string; cost_tiers: { auto_approve_usd: number; tier1_usd: number; tier2_usd: number } | null

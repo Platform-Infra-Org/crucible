@@ -15,7 +15,7 @@ export function ConnectPage() {
         {status?.online ? '● Agent connected. Your forge is lit.' : '○ No agent connected yet.'}
       </p>
       <p>
-        Laptop and cluster labs run on your own machine through the <code>crucible agent</code>. You need Docker with the compose plugin (macOS, Linux, or Windows with WSL2).
+        Laptop and cluster labs run through the <code>crucible agent</code> on your own machine. You need Docker with the compose plugin (macOS, Linux, or Windows with WSL2).
       </p>
       <ol>
         <li>Get the <code>crucible</code> program for your platform from your admin.</li>

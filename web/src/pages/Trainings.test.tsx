@@ -69,7 +69,7 @@ describe('Trainings catalog', () => {
   })
   test('others say who runs them, or that nobody does', () => {
     data = [
-      { ...entry, id: 'a', title: 'A', enrolled: [], owner: { id: 'anvil', name: 'Anvil' } },
+      { ...entry, id: 'a', title: 'A', enrolled: [], owner: 'Anvil' },
       { ...entry, id: 'b', title: 'B', enrolled: [] },
     ]
     const h = html()

@@ -12,7 +12,7 @@ compose plugin, on macOS, Linux, or Windows with WSL2.
 ## Pairing
 
 1. Get `crucible` for your platform from your admin.
-2. Open your user card (your name at the top right) and choose **Connect your laptop**, then **Generate pairing token**.
+2. Choose **Connect your laptop** at the top of the **Labs** page (it is also in your user card: your name at the top right), then **Generate pairing token**.
 3. Copy the command Crucible shows and run it in a terminal. Leave it running while you do labs.
 
 The page opens with its status, and says *Agent connected. Your forge is lit.* once the agent has reached Crucible.

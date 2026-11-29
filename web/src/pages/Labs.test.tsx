@@ -23,3 +23,10 @@ test('no labs says how to start one', () => {
   expect(h).toContain('href="/"')
   expect(h).toMatch(/<p class="muted empty"><span>No labs yet\..*<a [^>]*>Hearth<\/a>.*<\/span><\/p>/)
 })
+
+test('the header links to Connect your laptop, with or without labs', () => {
+  for (const d of [[], [{ id: 'a', team: 't', training: 'f101', module: 'm1', title: 'Lab', runtime: 'local', state: 'ready', created_at: '2026-10-11T00:00:00Z', link: '/labs/a' }] as MyLab[]]) {
+    data = d
+    expect(render()).toMatch(/<h1>Labs<\/h1>.*<a class="button-link" href="\/connect"[^>]*>Connect your laptop<\/a>/)
+  }
+})

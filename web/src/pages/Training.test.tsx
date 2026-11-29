@@ -37,6 +37,10 @@ describe('Training page', () => {
   test('waiting for a scorer, and finished', () => {
     data = outline({ modules: [{ id: 'a', title: 'A', locked: false, complete: false, items: [{ kind: 'quiz', id: 'q', title: 'Quiz', status: 'pending_review' }] }] })
     expect(html()).toContain('The rest is waiting for a scorer.')
+    data = outline({ modules: [{ id: 'a', title: 'A', locked: false, complete: false, items: [{ kind: 'quiz', id: 'q', title: 'Quiz', status: 'complete' }] }] })
+    const h = html()
+    expect(h).toContain('Raise your score in an open module to go on.')
+    expect(h).not.toContain('waiting for a scorer')
     data = outline({ modules: [{ id: 'a', title: 'A', locked: false, complete: true, items: [{ kind: 'quiz', id: 'q', title: 'Quiz', status: 'complete' }] }] })
     expect(html()).toContain('finished this training')
   })

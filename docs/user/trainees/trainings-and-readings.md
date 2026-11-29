@@ -13,13 +13,15 @@ the Hearth to see them all.
 
 Every module lists its items with where you are on each one:
 
-- **Not started**: not started.
+- **Not started**: you haven't opened it yet.
 - **In progress**: started, not finished.
 - **Waiting for a scorer**: a scorer still has to look at your work.
-- **Done**
+- **Done**: finished and counted.
 
-Under the heat bar, one button takes you to your next item (*Start* or *Continue*). In a linear training a locked module says why: finish the modules above it. The heat bar is how much of the training you have finished. Quizzes and labs weigh as much as their points,
-a reading counts for one.
+Under the heat bar, one button takes you to your next item (*Start* or *Continue*). When there is no next item, a line
+says why: the rest is waiting for a scorer, or you need a higher score in an open module. In a linear training a locked
+module says why: finish the modules above it. The heat bar is how much of the training you have finished. Quizzes and
+labs weigh as much as their points, a reading counts for one.
 
 ## Linear or free
 

@@ -27,9 +27,11 @@ export function TrainingPage() {
       {step ? (
         <p><Link className="button-link" to={step.path}>{data.percent > 0 ? 'Continue' : 'Start'}: {stepLabel(step)}</Link></p>
       ) : data.modules.every((m) => m.complete) ? (
-        <p className="pass">✦ You've finished this training.</p>
-      ) : (
+        <p className="pass"><span aria-hidden="true">✦</span> You've finished this training.</p>
+      ) : data.modules.some((m) => !m.locked && m.items.some((it) => it.status === 'pending_review')) ? (
         <p className="muted">The rest is waiting for a scorer.</p>
+      ) : (
+        <p className="muted">Raise your score in an open module to go on.</p>
       )}
       <ol className="modules">
         {data.modules.map((m) => (

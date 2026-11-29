@@ -288,7 +288,7 @@ go run ./cmd/crucible local status</code></pre></div>
               <p class="expect"><b>Expect</b>after <b>Log out</b>, Keycloak lets <code>trainee</code> straight back in without a password: only Crucible's session ended. <b>Change user</b> ends Keycloak's session too and lands on its sign-in page with an empty user name, and you come back as <code>senior</code>. The local realm allows <code>http://localhost:8080/*</code> as a post-logout address; another provider must allow <code>&lt;your Crucible URL&gt;/auth/login</code>.</p></div></li>
           <li class="item" data-id="stack-roles"><label><input type="checkbox" id="c-stack-roles"><span class="t">Sign in as each role</span></label>
             <div class="body"><p>Use a private window per person. Compare the top bar.</p>
-              <p class="expect"><b>Expect</b>Scorers see <b>Anvil</b>; leaders see <b>Ledger</b> and <b>Approvals</b>; admins get the <b>Administrator</b> menu. Everyone sees Hearth, Trainings, Labs, Docs and Settings.</p></div></li>
+              <p class="expect"><b>Expect</b>Scorers see <b>Anvil</b>; leaders see <b>Ledger</b> and <b>Approvals</b>; admins get the <b>Administrator</b> menu. Everyone sees Hearth, Trainings, Labs and Docs; <b>Settings</b> and <b>Connect your laptop</b> are in the user card (your name, top right).</p></div></li>
           <li class="item" data-id="stack-card"><label><input type="checkbox" id="c-stack-card"><span class="t">User card, themes and calm motion</span></label>
             <div class="body"><ol class="how"><li>Choose your icon and name at the top right: check your name, email and teams; pick a forge icon.</li><li>Settings: switch through all eight themes (Forge, Anvil, Quench, Damascus, Verdigris, Starmetal, Parchment, High Contrast), then log out: the gate wears the theme you left on; tick <b>Calm forge</b>.</li></ol>
               <p class="expect"><b>Expect</b>the icon survives a reload and another browser; team names link to their pages; Calm forge stops every animation.</p></div></li>
@@ -462,6 +462,18 @@ $DC exec api rm -f /data/ssh/known_hosts</code></pre></div>
           <li class="item" data-id="ln-quiz"><label><input type="checkbox" id="c-ln-quiz"><span class="t">Quizzes scored at once</span></label>
             <div class="body"><p>As trainee: Forge 101 → <i>Welcome to the Forge</i> → Quiz.</p>
               <p class="expect"><b>Expect</b>right and wrong shown at once; the best attempt counts; attempt limits and cooldowns when the quiz sets them.</p></div></li>
+          <li class="item" data-id="ln-start"><label><input type="checkbox" id="c-ln-start"><span class="t">The training page says what to do next</span></label>
+            <div class="body"><p>As trainee: open a training you have not started, then one you have.</p>
+              <p class="expect"><b>Expect</b>one button under the heat bar reads <i>Start: …</i> then <i>Continue: …</i> and opens the next item; statuses read <i>Not started</i>, <i>In progress</i>, <i>Waiting for a scorer</i> and <i>Done</i>; a locked module says why.</p></div></li>
+          <li class="item" data-id="ln-readnext"><label><input type="checkbox" id="c-ln-readnext"><span class="t">Mark as read and continue</span></label>
+            <div class="body"><p>Open a reading and choose <b>Mark as read and continue</b>.</p>
+              <p class="expect"><b>Expect</b>you land on the next item of the training, and its own <b>Mark as read and continue</b> button works straight away; after the last item you return to the training page.</p></div></li>
+          <li class="item" data-id="ln-quizconfirm"><label><input type="checkbox" id="c-ln-quizconfirm"><span class="t">The quiz asks before spending an attempt</span></label>
+            <div class="body"><p>Choose <b>Submit answers</b> with some questions unanswered.</p>
+              <p class="expect"><b>Expect</b>a prompt names how many have no answer and how many attempts you have left (<i>This uses your last attempt.</i> on the final one); cancelling submits nothing.</p></div></li>
+          <li class="item" data-id="ln-quizcont"><label><input type="checkbox" id="c-ln-quizcont"><span class="t">Continue after passing a quiz</span></label>
+            <div class="body"><p>Pass a quiz that is followed by another item.</p>
+              <p class="expect"><b>Expect</b>the result offers <b>Continue: …</b> to the next item, and the next quiz opens without the old result.</p></div></li>
           <li class="item" data-id="ln-human"><label><input type="checkbox" id="c-ln-human"><span class="t">Answers a person scores</span></label>
             <div class="body"><p>Forge 301 → Quiz: a written answer and an upload.</p>
               <p class="expect"><b>Expect</b><i>Waiting for a scorer</i>; the senior sees both on the <b>Anvil</b> with the rubric. Nobody scores a training they take.</p></div></li>
@@ -477,6 +489,12 @@ $DC exec api rm -f /data/ssh/known_hosts</code></pre></div>
           <li class="item" data-id="ln-notify"><label><input type="checkbox" id="c-ln-notify"><span class="t">Notifications</span></label>
             <div class="body"><p>Settings → <b>Email notifications</b>: untick one kind.</p>
               <p class="expect"><b>Expect</b>locally the page says email isn't configured; the choice is kept and applies once SMTP is set.</p></div></li>
+          <li class="item" data-id="ln-labstates"><label><input type="checkbox" id="c-ln-labstates"><span class="t">Lab states in words</span></label>
+            <div class="body"><p>As trainee: open <b>Labs</b> with a lab running or ended.</p>
+              <p class="expect"><b>Expect</b>the State column reads <i>Starting</i>, <i>Running</i>, <i>Ending</i>, <i>Ended</i>, <i>Waiting for approval</i> or <i>Failed to start</i>, never a raw code; the same words show on the Ledger and Approvals.</p></div></li>
+          <li class="item" data-id="ln-retry"><label><input type="checkbox" id="c-ln-retry"><span class="t">Try again on a server error</span></label>
+            <div class="body"><p>Stop the api (<code>docker compose stop api</code>) and reload a page, then start it again.</p>
+              <p class="expect"><b>Expect</b><i>The forge sputtered</i> with <b>Back to the Hearth</b> and <b>Try again</b> side by side; <b>Try again</b> reloads once the api is back. A 4xx (for example a missing training) shows no <b>Try again</b>.</p></div></li>
         </ul>
       </section>
 
@@ -484,7 +502,7 @@ $DC exec api rm -f /data/ssh/known_hosts</code></pre></div>
         <div class="phase-head"><h2>7 · Laptop labs</h2><span class="count"></span></div>
         <ul class="items">
           <li class="item" data-id="lo-pair"><label><input type="checkbox" id="c-lo-pair"><span class="t">Pair the agent</span></label>
-            <div class="body"><p>As trainee: <b>Connect your laptop</b> → <b>Generate pairing token</b>, then run the command it shows from the repo root:</p>
+            <div class="body"><p>As trainee: in the user card (your name, top right), <b>Connect your laptop</b> → <b>Generate pairing token</b>, then run the command it shows from the repo root:</p>
               <div class="cmd"><pre><code>CRUCIBLE_TOKEN=&lt;token&gt; ./bin/crucible agent --server http://localhost:8080</code></pre></div>
               <p class="expect"><b>Expect</b><i>Agent connected. Your forge is lit.</i> A new token voids the old one.</p></div></li>
           <li class="item" data-id="lo-ignite"><label><input type="checkbox" id="c-lo-ignite"><span class="t">Run Forge 101's first lab</span></label>

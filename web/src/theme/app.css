@@ -14,6 +14,7 @@ p.warn { overflow-wrap: anywhere; } /* a lab's blocked reason may quote a terraf
 .spacer { flex: 1; }
 .row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin: 1rem 0; position: relative; }
 .center { display: grid; place-items: center; min-height: 60vh; text-align: center; }
+.center .row { justify-content: center; } /* ErrorBox buttons sit under the centred heading */
 
 button { font: inherit; border-radius: 8px; padding: 0.5rem 1rem; cursor: pointer; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }

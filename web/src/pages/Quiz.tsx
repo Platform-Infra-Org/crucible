@@ -176,7 +176,7 @@ export function QuizPage() {
   if (!data) return <Loader label="Heating the test piece…" />
   const submit = async () => {
     const n = unanswered(data.questions, answers)
-    if (n > 0 && !window.confirm(`${n} ${n === 1 ? 'question has' : 'questions have'} no answer yet. Submit anyway?${attempts_left !== undefined ? ` This uses one of your ${attempts_left} attempts left.` : ''}`)) return
+    if (n > 0 && !window.confirm(`${n} ${n === 1 ? 'question has' : 'questions have'} no answer yet. Submit anyway?${attempts_left === 1 ? ' This uses your last attempt.' : attempts_left !== undefined ? ` This uses one of your ${attempts_left} attempts left.` : ''}`)) return
     setNext(undefined)
     setBusy(true)
     setErr(undefined)
@@ -215,6 +215,7 @@ export function QuizPage() {
           <SparkBurst trigger={spark} />
         </div>
       )}
+      {err && <p className="error" role="alert">{err}</p>}
       <div role="status" className={result ? `result ${ok ? 'pass' : 'fail'}` : undefined}>
         {result && (<>
           {resultMessage(result, data.pass_threshold)}{' '}
@@ -226,7 +227,6 @@ export function QuizPage() {
       {data.questions.filter((q) => q.human).map((q, i) => (
         <HumanQuestion key={q.id} q={q} n={instant.length + i + 1} base={base} onSaved={reload} />
       ))}
-      {err && <p className="error" role="alert">{err}</p>}
     </section>
   )
 }

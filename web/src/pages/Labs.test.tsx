@@ -21,4 +21,5 @@ test('no labs says how to start one', () => {
   const h = render()
   expect(h).toContain('No labs yet. Start one from a module')
   expect(h).toContain('href="/"')
+  expect(h).toMatch(/<p class="muted empty"><span>No labs yet\..*<a [^>]*>Hearth<\/a>.*<\/span><\/p>/)
 })

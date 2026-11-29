@@ -37,7 +37,7 @@ export function Hearth() {
       <div className="forge-slot">{forge.data && <><CraftCard forge={forge.data} /><SwordList forge={forge.data} /></>}</div>
       {error && <p className="error">{error.message}</p>}
       {!data && !error && <Loader label="Gathering your trainings…" />}
-      {data && data.length === 0 && <p className="muted empty">You're not taking any training yet. The people who run a training make you a participant; <Link to="/trainings">see what trainings there are</Link>.</p>}
+      {data && data.length === 0 && <p className="muted empty"><span>You're not taking any training yet. The people who run a training make you a participant; <Link to="/trainings">see what trainings there are</Link>.</span></p>}
       {data && data.length > 0 && (
         <div className="cards">
           {data.map((c) => (

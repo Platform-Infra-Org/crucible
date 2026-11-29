@@ -13,7 +13,7 @@ A quiz proves your temper. The page shows the **pass mark**: the share of the qu
 Single choice, multiple choice, an exact answer, an answer that must match a pattern, putting items in order (use the
 ↑ and ↓ buttons), and matching pairs. Answer them all, then choose **Submit answers**. You see which you got right
 straight away, and your best attempt is the one that counts. If some of these questions have no answer yet, Crucible
-asks before it submits, and says when the attempt would use one of your attempts left. After a pass, **Continue** takes
+asks before it submits, and tells you how many attempts you have left. After a pass, **Continue** takes
 you to the next item waiting for you.
 
 The author may limit the quiz:

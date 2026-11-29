@@ -124,10 +124,9 @@ export function UserMenu() {
             ))}
           </div>
 
-          <div className="row user-card-foot">
-            <Link to="/settings" onClick={() => setOpen(false)}>Settings</Link>
-            <Link to="/connect" onClick={() => setOpen(false)}>Connect your laptop</Link>
-            <span className="spacer" />
+          <div className="user-card-foot">
+            <Link className="button-link ghost" to="/settings" onClick={() => setOpen(false)}>Settings</Link>
+            <Link className="button-link ghost" to="/connect" onClick={() => setOpen(false)}>Connect your laptop</Link>
             <button type="button" className="ghost" onClick={changeUser}>Change user</button>
             <button type="button" className="ghost" onClick={logout}>Log out</button>
           </div>

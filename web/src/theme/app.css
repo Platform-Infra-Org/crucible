@@ -169,6 +169,7 @@ button.tag-pill:hover:not(:disabled) { box-shadow: 0 0 0 3px color-mix(in srgb, 
 }
 a.button-link { display: inline-block; padding: 0.5rem 1rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); text-decoration: none; }
 a.button-link:hover { border-color: var(--accent); }
+a.button-link.ghost { background: transparent; } /* a link that sits among ghost buttons looks like one */
 a.button-link.primary { background: linear-gradient(110deg, var(--accent), var(--accent-2)); color: var(--on-accent); border-color: transparent; font-weight: 600; }
 a.button-link.primary:hover { border-color: transparent; box-shadow: var(--glow); }
 /* Action links: a link that stands alone (back, open, register) reads as an action, not a word in a sentence: text colour,
@@ -211,7 +212,7 @@ td.actions a.action::after { content: none; }
 .user-button { display: inline-flex; align-items: center; gap: 0.5rem; background: none; border: 1px solid transparent; border-radius: 999px;
   padding: 0.15rem 0.75rem 0.15rem 0.15rem; font: inherit; color: var(--muted); cursor: pointer; }
 .user-button:hover, .user-button[aria-expanded="true"] { color: var(--text); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
-.user-card { position: absolute; right: 0; top: calc(100% + 0.5rem); z-index: 20; width: min(21rem, 92vw); padding: 0 1.1rem 1rem; overflow: hidden;
+.user-card { position: absolute; right: 0; top: calc(100% + 0.5rem); z-index: 20; width: min(22.5rem, 92vw); padding: 0 1.1rem 1rem; overflow: hidden;
   border: 1px solid transparent; border-radius: 14px; color: var(--text);
   background: linear-gradient(var(--surface), var(--surface)) padding-box,
     linear-gradient(165deg, var(--accent-2), var(--border) 35%, var(--border) 70%, var(--accent)) border-box;
@@ -265,7 +266,9 @@ td.actions a.action::after { content: none; }
 .icon-picker button:hover:not(:disabled), .icon-picker button:focus-visible { border-color: var(--accent); transform: translateY(-2px); }
 .icon-picker button:hover:not(:disabled) > *, .icon-picker button:focus-visible > *, .icon-picker button[aria-pressed="true"] > * { filter: none; opacity: 1; }
 .icon-picker button[aria-pressed="true"] { border-color: var(--accent-2); box-shadow: var(--glow), inset 0 0 12px color-mix(in srgb, var(--accent) 35%, transparent); }
-.user-card-foot { margin-top: 1.1rem; padding-top: 0.75rem; border-top: 1px solid var(--border); gap: 0.5rem; }
+/* The card's foot: four equal outlined buttons, pages on top (Settings, Connect your laptop), the session below. */
+.user-card-foot { margin-top: 1.1rem; padding-top: 0.75rem; border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.user-card-foot > :is(a, button) { padding: 0.45rem 0.5rem; font-size: 0.88rem; text-align: center; color: var(--text); white-space: nowrap; } /* the nav greys its links; not these */
 .admin-menu-button { background: none; border: 1px solid transparent; border-radius: 8px; padding: 0.2rem 0.6rem; font: inherit; color: var(--muted); cursor: pointer; }
 .admin-menu-button:hover, .admin-menu-button[aria-expanded="true"], .admin-menu-button.active { color: var(--text); border-color: var(--border); }
 .admin-menu-list { position: absolute; right: 0; top: calc(100% + 0.4rem); z-index: 20; display: flex; flex-direction: column; min-width: 12rem; padding: 0.4rem; gap: 0.2rem; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--glow); }

@@ -31,7 +31,7 @@ test('back links are action links with the arrow in CSS, not in the text', () =>
 
 test('Open links are action links', () => {
   expect(render(<LabsPage />)).toMatch(/<a class="action" href="\/p\/forge\/f\/m\/m\/lab"[^>]*>Open<\/a>/)
-  expect(render(<TrainingsPage />)).toMatch(/<a class="action" href="\/p\/forge\/f"[^>]*>Open \(Forge\)<\/a>/)
+  expect(render(<TrainingsPage />)).toMatch(/<a class="action" href="\/p\/forge\/f"[^>]*>Open<\/a>/)
 })
 
 test('the other standalone links carry the class in source', () => {

@@ -11,53 +11,63 @@ export function ConnectPage() {
   return (
     <section className="page">
       <h1>Connect your laptop</h1>
-      <p>
-        Laptop labs run in Docker on your own machine through <code>crucible agent</code> (a subcommand of <code>crucible</code>), and cluster labs on a Kubernetes cluster of your kubeconfig. You need Docker with the compose plugin (macOS, Linux, or Windows with WSL2).
-      </p>
       <p className={status?.online ? 'pass' : 'muted'} role="status">
         {status?.online ? '● Agent connected. Your forge is lit.' : '○ No agent connected yet.'}
       </p>
-      <p className="muted">
-        Cluster labs run on a cluster from your kubeconfig. {status?.contexts?.length
-          ? <>Your agent sees: {status.contexts.map((c) => c.name).join(', ')}.</>
-          : <>No cluster? Run <code>crucible agent cluster up</code> to make one on this laptop (needs Docker), or point the agent at your kubeconfig with <code>--kubeconfig</code>.</>}
+      <p>
+        Laptop and cluster labs run on your own machine through the <code>crucible agent</code>. You need Docker with the compose plugin (macOS, Linux, or Windows with WSL2).
       </p>
       <ol>
-        <li>Get <code>crucible</code> for your platform from your admin (or build it with <code>make build</code>).</li>
-        <li>Generate a pairing token. A new token revokes the previous one. Run one agent per account: starting it on another laptop stops this one.</li>
-        <li>Run the command below and leave it running while you do labs.</li>
+        <li>Get the <code>crucible</code> program for your platform from your admin.</li>
+        <li>
+          Generate a pairing token. A new token replaces the previous one; one agent runs per account.{' '}
+          <button className={status?.online ? 'ghost' : 'primary'} onClick={async () => {
+            if (status?.online && !window.confirm('Your agent is connected now. A new token disconnects it until you run the new command. Generate one anyway?')) return
+            setErr(undefined)
+            try {
+              setCmd(await api('/api/agent/tokens', { method: 'POST' }))
+            } catch (e) {
+              setErr((e as Error).message)
+            }
+          }}>Generate pairing token</button>
+        </li>
+        <li>
+          Run this command and leave it running while you do labs.
+          {cmd ? (
+            <>
+              <pre className="command">{cmd.command}</pre>
+              <p className="muted">
+                Token (shown once): <code data-testid="pairing-token">{cmd.token}</code>
+              </p>
+              <button className="ghost" onClick={() => navigator.clipboard.writeText(cmd.command).then(() => toast('Command copied.'), () => toast('Could not copy: select the command and copy it by hand.'))}>Copy command</button>
+            </>
+          ) : <p className="muted">The command appears here once you generate a token.</p>}
+        </li>
       </ol>
-      <button className={status?.online ? 'ghost' : 'primary'} onClick={async () => {
-        if (status?.online && !window.confirm('Your agent is connected now. A new token disconnects it until you run the new command. Generate one anyway?')) return
-        setErr(undefined)
-        try {
-          setCmd(await api('/api/agent/tokens', { method: 'POST' }))
-        } catch (e) {
-          setErr((e as Error).message)
-        }
-      }}>Generate pairing token</button>
-      <button className="ghost" onClick={async () => {
-        if (!window.confirm('Revoke pairing? Your laptop agent is disconnected and its token stops working.')) return
-        setErr(undefined)
-        try {
-          await api('/api/agent/tokens', { method: 'DELETE' })
-          setCmd(undefined)
-          setRevoked(true)
-        } catch (e) {
-          setErr((e as Error).message)
-        }
-      }}>Revoke pairing</button>
-      {revoked && <p className="muted" role="status">Pairing revoked. Your laptop agent is disconnected.</p>}
       {err && <p className="error" role="alert">{err}</p>}
-      {cmd && (
-        <>
-          <pre className="command">{cmd.command}</pre>
-          <p className="muted">
-            Token (shown once): <code data-testid="pairing-token">{cmd.token}</code>
-          </p>
-          <button className="ghost" onClick={() => navigator.clipboard.writeText(cmd.command).then(() => toast('Command copied.'), () => toast('Could not copy: select the command and copy it by hand.'))}>Copy command</button>
-        </>
-      )}
+      <details className="lab-settings">
+        <summary>Cluster labs</summary>
+        <p className="muted">
+          Cluster labs run on a cluster from your kubeconfig. {status?.contexts?.length
+            ? <>Your agent sees: {status.contexts.map((c) => c.name).join(', ')}.</>
+            : <>No cluster? Run <code>crucible agent cluster up</code> to make one on this laptop (needs Docker), or point the agent at your kubeconfig with <code>--kubeconfig</code>.</>}
+        </p>
+      </details>
+      <p className="muted">
+        Lost a laptop, or done with labs?{' '}
+        <button className="ghost small" onClick={async () => {
+          if (!window.confirm('Revoke pairing? Your laptop agent is disconnected and its token stops working.')) return
+          setErr(undefined)
+          try {
+            await api('/api/agent/tokens', { method: 'DELETE' })
+            setCmd(undefined)
+            setRevoked(true)
+          } catch (e) {
+            setErr((e as Error).message)
+          }
+        }}>Revoke pairing</button>
+      </p>
+      {revoked && <p className="muted" role="status">Pairing revoked. Your laptop agent is disconnected.</p>}
     </section>
   )
 }

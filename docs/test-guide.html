@@ -502,7 +502,7 @@ $DC exec api rm -f /data/ssh/known_hosts</code></pre></div>
         <div class="phase-head"><h2>7 · Laptop labs</h2><span class="count"></span></div>
         <ul class="items">
           <li class="item" data-id="lo-pair"><label><input type="checkbox" id="c-lo-pair"><span class="t">Pair the agent</span></label>
-            <div class="body"><p>As trainee: in the user card (your name, top right), <b>Connect your laptop</b> → <b>Generate pairing token</b>, then run the command it shows from the repo root:</p>
+            <div class="body"><p>As trainee: in the user card (your name, top right), <b>Connect your laptop</b>: the status is at the top, then three steps; step 2 has <b>Generate pairing token</b> and step 3 shows the command to run from the repo root (<b>Cluster labs</b> is a disclosure; <b>Revoke pairing</b> is the last line):</p>
               <div class="cmd"><pre><code>CRUCIBLE_TOKEN=&lt;token&gt; ./bin/crucible agent --server http://localhost:8080</code></pre></div>
               <p class="expect"><b>Expect</b><i>Agent connected. Your forge is lit.</i> A new token voids the old one.</p></div></li>
           <li class="item" data-id="lo-ignite"><label><input type="checkbox" id="c-lo-ignite"><span class="t">Run Forge 101's first lab</span></label>

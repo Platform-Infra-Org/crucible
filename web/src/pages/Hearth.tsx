@@ -1,14 +1,33 @@
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { useMe } from '../App'
+import { useMe } from '../me'
 import { useFetch } from '../useFetch'
-import type { Forge, ProgramCard } from '../types'
+import type { Forge, Outline, ProgramCard, Sword } from '../types'
 import { randomQuote } from '../lib/quotes'
 import { nextBanner } from '../lib/forge'
+import { nextStep, stepLabel } from '../lib/next'
 import { Embers } from '../components/Embers'
 import { Loader } from '../components/Loader'
 import { MoltenBar } from '../components/MoltenBar'
-import { CraftCard, SwordList, RankUp, RankUpSlot } from '../components/RankCard'
+import { CraftCard, RankUp, RankUpSlot } from '../components/RankCard'
+
+function TrainingCard({ c, sword }: { c: ProgramCard; sword?: Sword }) {
+  // ponytail: one outline request per card; add a `next` field to /api/programs if people take many trainings
+  const outline = useFetch<Outline>(c.available ? `/api/programs/${c.team}/${c.training}` : null)
+  const o = outline.data
+  const step = o && nextStep(o, `/p/${c.team}/${c.training}/m`)
+  return (
+    <article className="card card-link">
+      <h2><Link to={`/p/${c.team}/${c.training}`}>{c.title}</Link></h2>
+      <p className="muted">{c.team_name}{sword && <> · sword: <strong>{sword.rank}</strong></>}</p>
+      <p>{c.description}</p>
+      <MoltenBar percent={c.percent} />
+      {!c.available && <p className="warn">Content unavailable right now</p>}
+      {step && <p><Link className="action" to={step.path}>{c.percent > 0 ? 'Continue' : 'Start'}: {stepLabel(step)}</Link></p>}
+      {!step && o && o.modules.length > 0 && o.modules.every((m) => m.complete) && <p className="muted">Finished.</p>}
+    </article>
+  )
+}
 
 export function Hearth() {
   const { me } = useMe()
@@ -34,23 +53,17 @@ export function Hearth() {
       <p className="lede">
         Welcome back, {first}. <em>“{quote}”</em>
       </p>
-      <div className="forge-slot">{forge.data && <><CraftCard forge={forge.data} /><SwordList forge={forge.data} /></>}</div>
       {error && <p className="error">{error.message}</p>}
       {!data && !error && <Loader label="Gathering your trainings…" />}
       {data && data.length === 0 && <p className="muted empty"><span>You're not taking any training yet. The people who run a training make you a participant; <Link to="/trainings">see what trainings there are</Link>.</span></p>}
       {data && data.length > 0 && (
         <div className="cards">
           {data.map((c) => (
-            <Link key={c.team + c.training} to={`/p/${c.team}/${c.training}`} className="card" aria-label={c.title}>
-              <h2>{c.title}</h2>
-              <p className="muted">{c.team_name}</p>
-              <p>{c.description}</p>
-              <MoltenBar percent={c.percent} />
-              {!c.available && <p className="warn">Content unavailable right now</p>}
-            </Link>
+            <TrainingCard key={c.team + c.training} c={c} sword={forge.data?.swords.find((w) => w.training === c.training)} />
           ))}
         </div>
       )}
+      <div className="forge-slot">{forge.data && <CraftCard forge={forge.data} />}</div>
     </section>
   )
 }

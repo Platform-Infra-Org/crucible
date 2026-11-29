@@ -168,7 +168,7 @@ body.hide-done .item.done { display: none; }
         <div class="caps">
           <div class="cap"><span class="who">Trainees</span><h3>Learn</h3>
             <ul>
-              <li>The Hearth: your trainings, progress, your craft (smith rank), your swords and badges</li>
+              <li>The Hearth: your trainings, progress, each training's sword and next step, your craft (smith rank) and badges</li>
               <li>Readings, then quizzes scored at once (choice, exact, pattern, order, match) or by a person (written, upload, live sign-off)</li>
               <li>Modules in order or free, as the training sets</li>
               <li>A sword per training, from Ore to Masterwork, and a smith rank from experience, from Bellows Hand to Grandmaster; both only ever rise; a badge per finished training</li>
@@ -482,7 +482,7 @@ $DC exec api rm -f /data/ssh/known_hosts</code></pre></div>
               <p class="expect"><b>Expect</b>the trainee sees the feedback; a returned answer can be sent again; a scored one is final (an admin can reset it from the Journey).</p></div></li>
           <li class="item" data-id="ln-rank"><label><input type="checkbox" id="c-ln-rank"><span class="t">Ranks and badges</span></label>
             <div class="body"><p>Finish Forge 102 as trainee. Then sign in as leader and open Team and Journey.</p>
-              <p class="expect"><b>Expect</b>the Hearth shows <b>Your craft</b> (smith rank and experience) and <b>Your swords</b>, with a badge for Forge 102; the training page's progress bar reads "… forged · your sword: …"; the user card (your name, top right) shows the smith title and its meter; a rank-up moment on the Hearth when a sword or the smith rank rises, and a new smith rank also sends the rank-up notification. The leader sees the trainee's smith mark on Team and Journey, and the sword rank on each Journey row. Ranks never drop.</p></div></li>
+              <p class="expect"><b>Expect</b>the Hearth shows each training's card with your sword and a Start or Continue link, then <b>Your craft</b> (smith rank and experience) with a badge for Forge 102; the training page's progress bar reads "… forged · your sword: …"; the user card (your name, top right) shows the smith title and its meter; a rank-up moment on the Hearth when a sword or the smith rank rises, and a new smith rank also sends the rank-up notification. The leader sees the trainee's smith mark on Team and Journey, and the sword rank on each Journey row. Ranks never drop.</p></div></li>
           <li class="item" data-id="ln-mentor"><label><input type="checkbox" id="c-ln-mentor"><span class="t">Journey</span></label>
             <div class="body"><p>As leader and as senior: the team's Journey.</p>
               <p class="expect"><b>Expect</b>the heat map for the team's people, and flags for someone stuck or quiet. There is no <b>Mentor</b> link anywhere.</p></div></li>

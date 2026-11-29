@@ -930,7 +930,6 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar { background: var(--danger); }
 .smith-mark.l4 > span[aria-hidden] { color: var(--accent-2); }
 .smith-mark.l5 > span[aria-hidden] { color: var(--spark); text-shadow: 0 0 6px var(--glow); }
 /* Your swords on the Hearth: one line per training. */
-.sword-list { list-style: none; padding: 0; margin: 0 0 0.75rem; display: grid; gap: 0.35rem; }
 /* A training's own sword, above its progress bar. */
 /* The experience meter inside the user card. */
 .user-card .molten-bar { margin-top: 0.6rem; }

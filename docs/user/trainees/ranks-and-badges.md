@@ -11,7 +11,7 @@ You climb two kinds of rank in Crucible.
 ## Your swords
 
 Every training you take forges a sword. It starts as **Ore** and becomes an **Ingot**, **Tempered**, a **Blade**, a
-**Sword** and finally a **Masterwork** as you complete more of that training. Your Hearth lists your swords and how
+**Sword** and finally a **Masterwork** as you complete more of that training. Each training card on your Hearth names your sword and how
 far each has to go; a training's page shows its own.
 
 ## Your craft

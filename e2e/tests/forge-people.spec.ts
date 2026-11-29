@@ -59,7 +59,7 @@ test('a content edit is reviewed and merged; the trainee earns a badge; senior a
   if (await nice.first().isVisible()) await nice.first().click()
   await expect(trainee.getByRole('heading', { name: 'Your craft' })).toBeVisible()
   await expect(trainee.locator('.craft .smith-mark')).toBeVisible()
-  await expect(trainee.locator('.sword-list')).toContainText('Forge 102')
+  await expect(trainee.locator('article.card', { hasText: 'Forge 102' })).toContainText('sword:')
 
   // The team's senior and leader see Forge 102 forged on the Journey; there is no mentor page any more.
   await expect(senior.getByRole('link', { name: 'Mentor', exact: true })).toHaveCount(0)

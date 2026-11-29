@@ -10,11 +10,11 @@ The Hearth is your home in Crucible: everything you are working on, and how far 
 
 ## What you see
 
-- **Your trainings.** One card per training you take, with its heat bar: how much of it you have forged.
-  Open a card to see its modules.
-- **Your craft** (your smith rank and experience) and **Your swords** (one per training, Ore to Masterwork, with the
-  next rank and how far away it is). A rank you have earned is never lost. Badges for the trainings you have
-  finished sit under them.
+- **Your trainings.** One card per training you take, first on the page: its team, your sword for it (Ore to
+  Masterwork), its heat bar, and the next step. **Start** or **Continue** takes you straight to the next reading, quiz
+  or lab; a finished training says **Finished.** Open the card's title to see its modules.
+- **Your craft** (your smith rank and experience), below the cards. A rank you have earned is never lost. Badges for
+  the trainings you have finished sit under it.
 - **Content unavailable.** If a card says so, the training's content can't be read right now. Your progress is safe;
   try again later or tell your team's leaders.
 

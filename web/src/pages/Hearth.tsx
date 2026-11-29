@@ -63,7 +63,7 @@ export function Hearth() {
           ))}
         </div>
       )}
-      <div className="forge-slot">{forge.data && <CraftCard forge={forge.data} />}</div>
+      {forge.data && <CraftCard forge={forge.data} />}
     </section>
   )
 }

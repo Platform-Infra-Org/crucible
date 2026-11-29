@@ -1,6 +1,12 @@
 package learn
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"crucible/internal/config"
+)
 
 func TestCatalogListsEveryTrainingAndYourTeams(t *testing.T) {
 	s, u, leader := fixture(t)
@@ -27,4 +33,25 @@ func TestCatalogListsEveryTrainingAndYourTeams(t *testing.T) {
 			t.Fatalf("the leader is enrolled in nothing: %+v", c)
 		}
 	}
+}
+
+func TestCatalogUnownedTrainingHasNoOwner(t *testing.T) {
+	s, u, _ := fixture(t)
+	st := s.State()
+	st.Platform.Trainings["orphan"] = config.TrainingRef{}
+	cat, err := s.Catalog(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cat {
+		if c.ID != "orphan" {
+			continue
+		}
+		b, _ := json.Marshal(c)
+		if c.Owner != nil || strings.Contains(string(b), `"owner"`) {
+			t.Fatalf("an unowned training has no owner: %s", b)
+		}
+		return
+	}
+	t.Fatal("orphan missing from the catalog")
 }

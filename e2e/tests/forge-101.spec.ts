@@ -134,5 +134,5 @@ test('a trainee completes Forge 101 using only a local lab', async ({ page }) =>
   await expect(page.locator('.user-card-head .smith-mark')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.getByRole('link', { name: /Forge 101/ }).click()
-  await expect(page.getByText(/Your sword: /)).toBeVisible()
+  await expect(page.getByText(/your sword: /)).toBeVisible()
 })

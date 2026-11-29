@@ -34,7 +34,7 @@ export function ReadingPage() {
   const { data, error } = useFetch<{ title: string; markdown: string }>(path)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string>()
-  if (error) return <ErrorBox error={error} />
+  if (error) return <ErrorBox error={error} back={{ to: `/p/${team}/${training}`, label: 'Back to the training' }} />
   if (!data) return <Loader label="Unrolling the scroll…" />
   const markRead = async () => {
     setBusy(true)

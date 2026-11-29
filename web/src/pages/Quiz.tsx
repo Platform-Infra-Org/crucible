@@ -172,7 +172,7 @@ export function QuizPage() {
     const id = setTimeout(() => tick((n) => n + 1), ms + 250)
     return () => clearTimeout(id)
   }, [nextAt])
-  if (error) return <ErrorBox error={error} />
+  if (error) return <ErrorBox error={error} back={{ to: `/p/${team}/${training}`, label: 'Back to the training' }} />
   if (!data) return <Loader label="Heating the test piece…" />
   const submit = async () => {
     const n = unanswered(data.questions, answers)

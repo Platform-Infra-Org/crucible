@@ -107,7 +107,7 @@ export function LabPage() {
   }, [lab?.id, lab?.state])
 
   const back = `/p/${team}/${training}`
-  if (error) return <ErrorBox error={error} />
+  if (error) return <ErrorBox error={error} back={{ to: `/p/${team}/${training}`, label: 'Back to the training' }} />
   if (!info) return <Loader label="Opening the workshop…" />
   if (lab?.state === 'provisioning') return <Loader label="Heating the crucible: provisioning your lab…" lines={lab.log} />
   if (lab?.state === 'destroying' && lab.runtime === 'aws') return <Loader label="Quenching: terraform is tearing down your cloud resources…" />

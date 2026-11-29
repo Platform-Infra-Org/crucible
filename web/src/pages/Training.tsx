@@ -22,10 +22,9 @@ export function TrainingPage() {
       <Link className="action back" to="/">Hearth</Link>
       <h1>{data.title}</h1>
       <p className="lede">{data.description}</p>
-      {sword && <p className="sword-line">Your sword: <strong>{sword.rank}</strong> · {sword.percent}% · {sword.next ? `next ${sword.next.name} at ${sword.next.at}%` : 'finished'}</p>}
-      <MoltenBar percent={data.percent} />
+      <MoltenBar percent={data.percent} caption={sword ? `${data.percent}% forged · your sword: ${sword.rank}, ${sword.next ? `next ${sword.next.name} at ${sword.next.at}%` : 'finished'}` : undefined} />
       {step ? (
-        <p><Link className="button-link" to={step.path}>{data.percent > 0 ? 'Continue' : 'Start'}: {stepLabel(step)}</Link></p>
+        <p><Link className="button-link primary" to={step.path}>{data.percent > 0 ? 'Continue' : 'Start'}: {stepLabel(step)}</Link></p>
       ) : data.modules.every((m) => m.complete) ? (
         <p className="pass"><span aria-hidden="true">✦</span> You've finished this training.</p>
       ) : data.modules.some((m) => !m.locked && m.items.some((it) => it.status === 'pending_review')) ? (

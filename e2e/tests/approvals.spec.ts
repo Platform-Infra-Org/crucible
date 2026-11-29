@@ -31,7 +31,8 @@ test('a leader makes a trainee a participant on Manage trainings, approves a pai
   // The trainee now sees Forge 201, pairs the laptop and asks for the paid lab.
   const trainee = await login(browser, 'trainee')
   await expect(trainee.getByRole('link', { name: /Forge 201/ })).toBeVisible()
-  await trainee.getByRole('link', { name: 'Connect your laptop' }).click()
+  await trainee.locator('.user-button').click()
+  await trainee.getByRole('dialog', { name: 'Your user card' }).getByRole('link', { name: 'Connect your laptop' }).click()
   await trainee.getByRole('button', { name: 'Generate pairing token' }).click()
   const token = (await trainee.getByTestId('pairing-token').textContent())!.trim()
   agent = spawn(process.env.CRUCIBLE_AGENT!, ['agent', '--server', 'http://localhost:8080'], { stdio: 'inherit', env: { ...process.env, CRUCIBLE_TOKEN: token } })

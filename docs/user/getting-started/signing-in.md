@@ -27,7 +27,7 @@ to the Hearth once you are through. Work you had saved stays saved; an answer yo
 ## Your user card
 
 Your icon and name sit at the right end of the top bar. Choose them to open your user card: your name, your email,
-and the teams you are on with your role in each. Choose a team's name to open its page.
+and the teams you are on with your role in each. Choose a team's name to open its page. **Settings** and **Connect your laptop** are in the card too.
 
 **Your icon** is what the card and the top bar show for you: your initials, or one of the forge's icons — a hammer,
 an anvil, a flame, a sword, a shield, tongs, a helm or an ingot. Choose one and it is kept for you on every device.

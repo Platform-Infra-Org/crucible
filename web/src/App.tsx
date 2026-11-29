@@ -8,6 +8,7 @@ import { applyTheme, lastLook, rememberLook } from './theme/theme'
 import { addQuotes } from './lib/quotes'
 import { Loader } from './components/Loader'
 import { ForgeGate } from './components/ForgeGate'
+import { PerPath } from './components/PerPath'
 import { Nav } from './components/Nav'
 import { Toaster } from './components/Toaster'
 import { Hearth } from './pages/Hearth'
@@ -89,9 +90,9 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Hearth />} />
           <Route path="/p/:team/:training" element={<TrainingPage />} />
-          <Route path="/p/:team/:training/m/:module/read/:item" element={<ReadingPage />} />
-          <Route path="/p/:team/:training/m/:module/quiz" element={<QuizPage />} />
-          <Route path="/p/:team/:training/m/:module/lab" element={<LabPage />} />
+          <Route path="/p/:team/:training/m/:module/read/:item" element={<PerPath><ReadingPage /></PerPath>} />
+          <Route path="/p/:team/:training/m/:module/quiz" element={<PerPath><QuizPage /></PerPath>} />
+          <Route path="/p/:team/:training/m/:module/lab" element={<PerPath><LabPage /></PerPath>} />
           <Route path="/trainings" element={<TrainingsPage />} />
           <Route path="/trainings/manage" element={<ManageTrainingsPage />} />
           <Route path="/trainings/manage/:training" element={<ManageTrainingsPage />} />

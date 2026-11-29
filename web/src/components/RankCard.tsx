@@ -20,23 +20,6 @@ export function CraftCard({ forge }: { forge: Forge }) {
       <p className="rank-name"><SmithMark smith={forge.smith} /></p>
       <ExperienceMeter smith={forge.smith} />
       <p className="muted">{forge.smith.next ? `Next: ${forge.smith.next.title} at ${forge.smith.next.at.toLocaleString()} experience` : 'The highest rank. The forge salutes you.'}</p>
-    </section>
-  )
-}
-
-export function SwordList({ forge }: { forge: Forge }) {
-  return (
-    <section className="rank-card swords" aria-labelledby="swords-heading">
-      <h2 id="swords-heading">Your swords</h2>
-      {forge.swords.length === 0 ? <p className="muted empty">No trainings yet: each one you take forges a sword.</p> : (
-        <ul className="sword-list">
-          {forge.swords.map((s) => (
-            <li key={s.training}>
-              <strong>{s.title}</strong> <span className="badge">{s.rank}</span> <span className="muted">{s.percent}%{s.next ? ` · ${s.next.name} at ${s.next.at}%` : ' · finished'}</span>
-            </li>
-          ))}
-        </ul>
-      )}
       {forge.badges.length > 0 && (
         <ul className="badges" data-testid="badges" aria-label="Badges">
           {forge.badges.map((b) => <li key={b.training} className="badge-token"><span aria-hidden="true">🏅</span> {b.title} <span className="muted">· earned {new Date(b.earned_at).toLocaleDateString()}</span></li>)}

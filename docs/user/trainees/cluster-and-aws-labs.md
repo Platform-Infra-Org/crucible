@@ -87,5 +87,5 @@ could not finish goes back to sleep within about 20 minutes, and then **Wake it*
 
 ## The Labs page
 
-**Labs** in the top bar lists every lab you have started, with its state, when it started and, while it runs, when it
+**Labs** in the top bar lists every lab you have started, with its state in words (*Waiting for approval*, *Starting*, *Running*, *Ending*, *Ended*, *Failed to start*, *Rejected*, *Request expired*, *Asleep*, *Waking*), when it started and, while it runs, when it
 ends. **Open** takes you back into it.

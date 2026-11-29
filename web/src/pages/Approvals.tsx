@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import { useFetch } from '../useFetch'
 import type { Approval, Spend, Tier } from '../types'
+import { labStateWords } from '../lib/labState'
 import { SmithMark } from '../components/SmithMark'
 import { ErrorBox } from '../components/ErrorBox'
 import { Loader } from '../components/Loader'
@@ -74,7 +75,7 @@ function ApprovalCard({ a, onDone }: { a: Approval; onDone: () => void }) {
         <dt>Program this month</dt><dd><SpendLine s={a.program_spend} /></dd>
         <dt>Schedule</dt><dd>{a.schedule.text}{!a.schedule.open && ' · closed now'}</dd>
         <dt>Recent labs</dt>
-        <dd>{a.recent.length === 0 ? 'none' : a.recent.map((r) => `${r.module} (${r.state}${r.end_reason ? `, ${r.end_reason}` : ''})`).join(' · ')}</dd>
+        <dd>{a.recent.length === 0 ? 'none' : a.recent.map((r) => `${r.module} (${labStateWords[r.state]}${r.end_reason ? `, ${r.end_reason}` : ''})`).join(' · ')}</dd>
       </dl>
       <div className="row">
         <label>Note <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></label>

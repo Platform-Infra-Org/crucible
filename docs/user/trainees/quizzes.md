@@ -12,7 +12,9 @@ A quiz proves your temper. The page shows the **pass mark**: the share of the qu
 
 Single choice, multiple choice, an exact answer, an answer that must match a pattern, putting items in order (use the
 ↑ and ↓ buttons), and matching pairs. Answer them all, then choose **Submit answers**. You see which you got right
-straight away, and your best attempt is the one that counts.
+straight away, and your best attempt is the one that counts. If some of these questions have no answer yet, Crucible
+asks before it submits, and tells you how many attempts you have left. After a pass, **Continue** takes
+you to the next item waiting for you.
 
 The author may limit the quiz:
 
@@ -28,7 +30,7 @@ Some questions are scored by a person on the Anvil, marked *scored by a person*:
 - **Live sign-offs**: you show a scorer your work in person, and they mark it passed. There is nothing to submit.
 
 While a person still has to score something, the quiz shows *Waiting on the anvil* and the item is
-*Awaiting the hammer*. See [Feedback from scorers](/docs/trainees/feedback-from-scorers).
+*Waiting for a scorer*. See [Feedback from scorers](/docs/trainees/feedback-from-scorers).
 
 ## Terminal questions
 

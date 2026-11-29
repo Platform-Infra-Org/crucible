@@ -52,4 +52,34 @@ describe('Trainings catalog', () => {
     expect(h).toContain('Content unavailable right now')
     expect(h).not.toContain('href=')
   })
+  test('your trainings come first, with a plain Open when one team enrols you', () => {
+    data = [{ ...entry, id: 'other-1', title: 'Other One', enrolled: [] }, entry]
+    const h = html()
+    expect(h).toContain('Your trainings')
+    expect(h).toContain('Other trainings')
+    expect(h.indexOf('Forge 101')).toBeLessThan(h.indexOf('Other One'))
+    expect(h).toContain('>Open</a>')
+    expect(h).not.toContain('Open (')
+  })
+  test('several enrolments name the team on each Open', () => {
+    data = [{ ...entry, enrolled: [{ id: 'forge', name: 'Forge' }, { id: 'anvil', name: 'Anvil' }] }]
+    const h = html()
+    expect(h).toContain('Open (Forge)')
+    expect(h).toContain('Open (Anvil)')
+  })
+  test('others say who runs them, or that nobody does', () => {
+    data = [
+      { ...entry, id: 'a', title: 'A', enrolled: [], owner: 'Anvil' },
+      { ...entry, id: 'b', title: 'B', enrolled: [] },
+    ]
+    const h = html()
+    expect(h).toContain('Run by Anvil: ask them to make you a participant.')
+    expect(h).toContain('No team runs this training yet.')
+  })
+  test('with none of your own, Your trainings says so; with all of them, Other trainings is omitted', () => {
+    data = [{ ...entry, enrolled: [] }]
+    expect(html()).toContain("You&#x27;re not taking any training yet.")
+    data = [entry]
+    expect(html()).not.toContain('Other trainings')
+  })
 })

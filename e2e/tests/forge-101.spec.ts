@@ -36,7 +36,8 @@ test('a trainee completes Forge 101 using only a local lab', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Hearth' })).toBeVisible()
 
   // Pair the laptop agent
-  await page.getByRole('link', { name: 'Connect your laptop' }).click()
+  await page.locator('.user-button').click()
+  await page.getByRole('dialog', { name: 'Your user card' }).getByRole('link', { name: 'Connect your laptop' }).click()
   await page.getByRole('button', { name: 'Generate pairing token' }).click()
   const token = (await page.getByTestId('pairing-token').textContent())!.trim()
   agent = spawn(process.env.CRUCIBLE_AGENT!, ['agent', '--server', 'http://localhost:8080'], { stdio: 'inherit', env: { ...process.env, CRUCIBLE_TOKEN: token } })
@@ -48,8 +49,7 @@ test('a trainee completes Forge 101 using only a local lab', async ({ page }) =>
   await page.getByRole('link', { name: /Forge 101/ }).click()
   await expect(page.getByTestId('module-02-first-lab')).toHaveAttribute('data-locked', 'true')
   await page.getByRole('link', { name: 'How We Work' }).click()
-  await page.getByRole('button', { name: 'Mark as read' }).click()
-  await page.getByTestId('module-01-welcome').getByRole('link', { name: 'Quiz' }).click()
+  await page.getByRole('button', { name: 'Mark as read and continue' }).click() // lands on the module's quiz
 
   // A question's title sits inside its box: the legend must not ride the fieldset's top border.
   const q = page.locator('fieldset.question').first()
@@ -71,8 +71,7 @@ test('a trainee completes Forge 101 using only a local lab', async ({ page }) =>
   await page.getByRole('link', { name: 'Back to the training' }).first().click()
   await expect(page.getByTestId('module-02-first-lab')).toHaveAttribute('data-locked', 'false')
   await page.getByRole('link', { name: 'Before the Lab' }).click()
-  await page.getByRole('button', { name: 'Mark as read' }).click()
-  await page.getByTestId('module-02-first-lab').getByRole('link', { name: 'Lab', exact: true }).click()
+  await page.getByRole('button', { name: 'Mark as read and continue' }).click() // lands on the module's lab
   // the lobby centres its title, and the molten rule under it with it
   const rule = await page.locator('.lobby h1').evaluate((h) => { const s = getComputedStyle(h, '::after'); return [parseFloat(s.marginLeft), parseFloat(s.marginRight)] })
   expect(rule[0]).toBeGreaterThan(0)
@@ -125,15 +124,15 @@ test('a trainee completes Forge 101 using only a local lab', async ({ page }) =>
   await page.getByRole('link', { name: 'Back to the training' }).click()
   await expect(page.getByTestId('module-02-first-lab')).toHaveClass(/complete/)
 
-  // The Hearth: a rank-up banner may be showing (dismiss it); the swords list names Forge 101; the card shows the smith rank
+  // The Hearth: a rank-up banner may be showing (dismiss it); the Forge 101 card names its sword; the card shows the smith rank
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Hearth', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Your swords' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your craft' })).toBeVisible()
   const nice = page.getByRole('button', { name: 'Nice' })
   if (await nice.first().isVisible()) await nice.first().click()
-  await expect(page.locator('.sword-list')).toContainText('Forge 101')
+  await expect(page.locator('article.card', { hasText: 'Forge 101' })).toContainText('sword:')
   await page.locator('.user-button').click()
   await expect(page.locator('.user-card-head .smith-mark')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.getByRole('link', { name: /Forge 101/ }).click()
-  await expect(page.getByText(/Your sword: /)).toBeVisible()
+  await expect(page.getByText(/your sword: /)).toBeVisible()
 })

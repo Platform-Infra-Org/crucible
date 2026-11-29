@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { CraftCard, SwordList, RankUp, RankUpSlot } from './RankCard'
+import { CraftCard, RankUp, RankUpSlot } from './RankCard'
 import { CalmContext } from '../me'
 import type { Forge } from '../types'
 
@@ -25,28 +25,15 @@ describe('CraftCard', () => {
     expect(html).toContain('role="progressbar"')
     expect(html).not.toMatch(noPosition)
   })
+  test('badges sit under the craft', () => {
+    const html = renderToStaticMarkup(<CraftCard forge={forge} />)
+    expect(html).toContain('Forge 102: Sparks')
+    expect(html).toContain('earned ')
+  })
   test('a Grandmaster has no next rank', () => {
     const html = renderToStaticMarkup(<CraftCard forge={{ ...forge, smith: { xp: 5200, level: 5, title: 'Grandmaster', next: null } }} />)
     expect(html).toContain('The highest rank')
     expect(html).not.toContain(' to ')
-  })
-})
-
-describe('SwordList', () => {
-  test('one line per training with its rank, percent and next rank; badges below', () => {
-    const html = renderToStaticMarkup(<SwordList forge={forge} />)
-    expect(html).toContain('Your swords')
-    expect(html).toContain('Forge 101')
-    expect(html).toContain('Tempered')
-    expect(html).toContain('52%')
-    expect(html).toContain('Blade at 75%')
-    expect(html).toContain('finished')
-    expect(html).toContain('Forge 102: Sparks')
-    expect(html).toContain('earned ')
-    expect(html).not.toMatch(noPosition)
-  })
-  test('no trainings is said plainly', () => {
-    expect(renderToStaticMarkup(<SwordList forge={{ ...forge, swords: [], badges: [] }} />)).toContain('No trainings yet')
   })
 })
 

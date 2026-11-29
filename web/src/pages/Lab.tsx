@@ -107,7 +107,7 @@ export function LabPage() {
   }, [lab?.id, lab?.state])
 
   const back = `/p/${team}/${training}`
-  if (error) return <ErrorBox error={error} />
+  if (error) return <ErrorBox error={error} back={{ to: back, label: 'Back to the training' }} />
   if (!info) return <Loader label="Opening the workshop…" />
   if (lab?.state === 'provisioning') return <Loader label="Heating the crucible: provisioning your lab…" lines={lab.log} />
   if (lab?.state === 'destroying' && lab.runtime === 'aws') return <Loader label="Quenching: terraform is tearing down your cloud resources…" />
@@ -159,7 +159,7 @@ export function LabPage() {
           ))}
         </div>
       )}
-      {lab?.state === 'failed' && <p className="error">The lab failed to start: {lab.error}</p>}
+      {lab?.state === 'failed' && <p className="error" role="alert">The lab failed to start: {lab.error}</p>}
       {pending && lab && (
         <div className="request" role="status" data-testid="request-status">
           <p>
@@ -186,7 +186,7 @@ export function LabPage() {
         </p>
       )}
       {info.blocked && <p className="warn">{info.blocked}</p>}
-      {startErr && <p className="error">{startErr}</p>}
+      {startErr && <p className="error" role="alert">{startErr}</p>}
       {!pending && cluster && <ClusterPick contexts={info.contexts ?? []} value={kubeContext} onChange={setKubeContext} clusterWide={!!info.cluster_wide} consent={consent} onConsent={setConsent} />}
       {!pending && (
         <button className="primary big" disabled={!info.runtime_ready || !!info.blocked || starting || !canStart} onClick={start}>

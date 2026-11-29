@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { api, upload } from '../api'
 import { useFetch } from '../useFetch'
-import type { PublicQuestion, QuizResult, QuizView } from '../types'
+import type { Outline, PublicQuestion, QuizResult, QuizView } from '../types'
 import { FeedbackBox } from '../components/Feedback'
 import { ErrorBox } from '../components/ErrorBox'
 import { Loader } from '../components/Loader'
 import { SparkBurst } from '../components/SparkBurst'
-import { attemptPassed, resultMessage } from '../lib/quizResult'
+import { attemptPassed, resultMessage, unanswered } from '../lib/quizResult'
+import { nextStep, stepLabel, type Step } from '../lib/next'
 
 type Answers = Record<string, unknown>
 
@@ -151,6 +152,7 @@ export function QuizPage() {
   const [spark, setSpark] = useState(0)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string>()
+  const [next, setNext] = useState<Step>()
   const [gate, setGate] = useState<Pick<QuizView, 'attempts_left' | 'next_attempt_at'>>()
   useEffect(() => {
     if (!data) return
@@ -170,15 +172,21 @@ export function QuizPage() {
     const id = setTimeout(() => tick((n) => n + 1), ms + 250)
     return () => clearTimeout(id)
   }, [nextAt])
-  if (error) return <ErrorBox error={error} />
+  if (error) return <ErrorBox error={error} back={{ to: `/p/${team}/${training}`, label: 'Back to the training' }} />
   if (!data) return <Loader label="Heating the test piece…" />
   const submit = async () => {
+    const n = unanswered(data.questions, answers)
+    if (n > 0 && !window.confirm(`${n} ${n === 1 ? 'question has' : 'questions have'} no answer yet. Submit anyway?${attempts_left === 1 ? ' This uses your last attempt.' : attempts_left !== undefined ? ` This uses one of your ${attempts_left} attempts left.` : ''}`)) return
+    setNext(undefined)
     setBusy(true)
     setErr(undefined)
     try {
       const r = await api<QuizResult>(`${base}/attempts`, { method: 'POST', json: { answers } })
       setResult(r)
-      if (r.status === 'complete' && attemptPassed(r, data.pass_threshold)) setSpark((s) => s + 1)
+      if (r.status === 'complete' && attemptPassed(r, data.pass_threshold)) {
+        setSpark((s) => s + 1)
+        api<Outline>(`/api/programs/${team}/${training}`).then((o) => setNext(nextStep(o, `/p/${team}/${training}/m`, { module: module!, kind: 'quiz' })), () => {})
+      }
     } catch (e) {
       setErr((e as Error).message)
     } finally {
@@ -193,8 +201,8 @@ export function QuizPage() {
   return (
     <section className="page">
       <Link className="action back" to={`/p/${team}/${training}`}>Back to the training</Link>
-      <h1>Prove your temper</h1>
-      <p className="muted">Pass mark: {Math.round(data.pass_threshold * 100)}%</p>
+      <h1>Quiz</h1>
+      <p className="lede">Prove your temper. Pass mark: {Math.round(data.pass_threshold * 100)}%.</p>
       {attempts_left !== undefined && <p className="muted" data-testid="attempts-left">Attempts left: {attempts_left}</p>}
       {waiting && <p className="warn">Next attempt opens at {new Date(next_attempt_at!).toLocaleTimeString()}</p>}
       {data.status === 'pending_review' && <p className="banner">Waiting on the anvil: a scorer still has to read some of your answers.</p>}
@@ -207,16 +215,18 @@ export function QuizPage() {
           <SparkBurst trigger={spark} />
         </div>
       )}
-      {data.questions.filter((q) => q.human).map((q, i) => (
-        <HumanQuestion key={q.id} q={q} n={instant.length + i + 1} base={base} onSaved={reload} />
-      ))}
       {err && <p className="error" role="alert">{err}</p>}
       <div role="status" className={result ? `result ${ok ? 'pass' : 'fail'}` : undefined}>
         {result && (<>
           {resultMessage(result, data.pass_threshold)}{' '}
-          {result.status === 'complete' && <Link className="action back" to={`/p/${team}/${training}`}>Back to the training</Link>}
+          {result.status === 'complete' && (ok && next
+            ? <Link className="action" to={next.path}>Continue: {stepLabel(next)}</Link>
+            : <Link className="action back" to={`/p/${team}/${training}`}>Back to the training</Link>)}
         </>)}
       </div>
+      {data.questions.filter((q) => q.human).map((q, i) => (
+        <HumanQuestion key={q.id} q={q} n={instant.length + i + 1} base={base} onSaved={reload} />
+      ))}
     </section>
   )
 }

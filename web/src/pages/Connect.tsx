@@ -20,8 +20,8 @@ export function ConnectPage() {
       <ol>
         <li>Get the <code>crucible</code> program for your platform from your admin.</li>
         <li>
-          Generate a pairing token. A new token replaces the previous one; one agent runs per account.{' '}
-          <button className={status?.online ? 'ghost' : 'primary'} onClick={async () => {
+          Generate a pairing token. A new token replaces the previous one; one agent runs per account.
+          <p><button className={status?.online ? 'ghost' : 'primary'} onClick={async () => {
             if (status?.online && !window.confirm('Your agent is connected now. A new token disconnects it until you run the new command. Generate one anyway?')) return
             setErr(undefined)
             try {
@@ -29,7 +29,7 @@ export function ConnectPage() {
             } catch (e) {
               setErr((e as Error).message)
             }
-          }}>Generate pairing token</button>
+          }}>Generate pairing token</button></p>
         </li>
         <li>
           Run this command and leave it running while you do labs.

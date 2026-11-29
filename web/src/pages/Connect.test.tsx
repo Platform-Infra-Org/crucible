@@ -15,6 +15,9 @@ describe('Connect your laptop', () => {
     expect(out).toContain('The command appears here once you generate a token.')
     expect(out).not.toContain('make build')
   })
+  test('the generate button sits on its own line under step 2, not inside its sentence', () => {
+    expect(out).toMatch(/one agent runs per account\.<p><button class="primary">Generate pairing token<\/button><\/p>/)
+  })
   test('cluster labs sit in a disclosure; revoke comes last', () => {
     expect(out).toContain('<details class="lab-settings"><summary>Cluster labs</summary>')
     expect(out.indexOf('Cluster labs')).toBeLessThan(out.indexOf('Lost a laptop'))

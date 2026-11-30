@@ -42,9 +42,12 @@ ENV VCLUSTER_CHART=/opt/crucible/vcluster/vcluster-${VCLUSTER_CHART}.tgz
 COPY deploy/toolbox/vcluster-values.yaml /opt/crucible/vcluster/values.yaml
 # Build guard: a lab's vCluster must stay namespaced. A bad values file or a chart bump that adds cluster-scoped
 # objects (or objects outside the lab namespace) fails the build here.
-RUN out=$(helm template vc "$VCLUSTER_CHART" -n lab-guard -f /opt/crucible/vcluster/values.yaml) \
- && ! echo "$out" | grep -Eq '^kind: (ClusterRole|ClusterRoleBinding)$' \
- && ! echo "$out" | grep -E '^ *namespace:' | grep -v 'lab-guard' | grep -q .
+RUN helm template vc "$VCLUSTER_CHART" -n lab-guard -f /opt/crucible/vcluster/values.yaml > /tmp/guard.yaml \
+ && awk 'function end(){ if (kind != "" && !ns) { print "guard: " kind " has no metadata.namespace lab-guard"; bad=1 } kind=""; ns=0 } \
+    /^---/ { end(); next } /^kind: / { kind=$2; if (kind ~ /^Cluster/) { print "guard: " kind; bad=1 } } \
+    /^  namespace: lab-guard$/ { ns=1 } /^ *namespace: / && $2 != "lab-guard" { print "guard: " $0; bad=1 } \
+    END { end(); exit bad }' /tmp/guard.yaml \
+ && rm /tmp/guard.yaml
 COPY --from=ready /crucible /usr/local/bin/crucible
 # Authored lab content may still call the old crucible-ready command; it is `crucible ready` now.
 RUN printf '#!/bin/sh\nexec crucible ready "$@"\n' > /usr/local/bin/crucible-ready && chmod +x /usr/local/bin/crucible-ready

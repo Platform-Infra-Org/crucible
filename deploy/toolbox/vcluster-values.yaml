@@ -1,0 +1,25 @@
+# Values for the per-lab vCluster the hosted cluster labs install from this image (helm upgrade --install vc "$VCLUSTER_CHART" -f this file).
+# The chart version is pinned in deploy/toolbox/Dockerfile (VCLUSTER_CHART); Renovate bumps it there.
+controlPlane:
+  statefulSet:
+    image: { registry: ghcr.io, repository: loft-sh/vcluster-oss }
+    persistence: { volumeClaim: { enabled: false } }
+    pods: { labels: { crucible.io/part: control } }
+    resources:
+      limits: { memory: 1Gi, ephemeral-storage: 4Gi }
+      requests: { cpu: 100m, memory: 256Mi, ephemeral-storage: 512Mi }
+rbac:
+  clusterRole: { enabled: false }
+sync:
+  fromHost:
+    storageClasses: { enabled: false }
+    csiDrivers: { enabled: false }
+    csiNodes: { enabled: false }
+    csiStorageCapacities: { enabled: false }
+    nodes: { enabled: false }
+    ingressClasses: { enabled: false }
+policies:
+  resourceQuota: { enabled: false }
+  limitRange: { enabled: false }
+  networkPolicy: { enabled: false }
+telemetry: { enabled: false }

@@ -37,7 +37,7 @@ type ClusterRunner struct {
 	exec       execFunc      // nil = realExec
 }
 
-type execFunc func(ctx context.Context, ns, pod string, cmd []string, o remotecommand.StreamOptions) error
+type execFunc func(ctx context.Context, ns, pod, container string, cmd []string, o remotecommand.StreamOptions) error
 
 // unschedulableGrace is how long a lab pod may wait for room before provisioning fails (a var for tests).
 var unschedulableGrace = 2 * time.Minute
@@ -312,13 +312,13 @@ func (c *ClusterRunner) execFn() execFunc {
 
 // run execs cmd in the lab's dind container without a TTY; stdout and stderr both go to out.
 func (c *ClusterRunner) run(ctx context.Context, ns string, cmd []string, stdin io.Reader, out io.Writer) error {
-	return c.execFn()(ctx, ns, labPod, cmd, remotecommand.StreamOptions{Stdin: stdin, Stdout: out, Stderr: out})
+	return c.execFn()(ctx, ns, labPod, labContainer, cmd, remotecommand.StreamOptions{Stdin: stdin, Stdout: out, Stderr: out})
 }
 
 // realExec is `kubectl exec`: WebSocket first, SPDY for older API servers or proxies that refuse the upgrade.
-func (c *ClusterRunner) realExec(ctx context.Context, ns, pod string, cmd []string, o remotecommand.StreamOptions) error {
+func (c *ClusterRunner) realExec(ctx context.Context, ns, pod, container string, cmd []string, o remotecommand.StreamOptions) error {
 	req := c.Client.CoreV1().RESTClient().Post().Resource("pods").Namespace(ns).Name(pod).SubResource("exec").
-		VersionedParams(&corev1.PodExecOptions{Container: labContainer, Command: cmd, Stdin: o.Stdin != nil,
+		VersionedParams(&corev1.PodExecOptions{Container: container, Command: cmd, Stdin: o.Stdin != nil,
 			Stdout: o.Stdout != nil, Stderr: o.Stderr != nil, TTY: o.Tty}, scheme.ParameterCodec)
 	ws, err := remotecommand.NewWebSocketExecutor(c.Config, "GET", req.URL().String())
 	if err != nil {

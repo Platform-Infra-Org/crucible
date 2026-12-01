@@ -106,6 +106,10 @@ func TestHostedNamespaceAndInstaller(t *testing.T) {
 		c.TerminationMessagePolicy != corev1.TerminationMessageFallbackToLogsOnError {
 		t.Errorf("installer container = %+v", c)
 	}
+	if !reflect.DeepEqual(c.SecurityContext, o.Toolbox.Spec.Containers[0].SecurityContext) || *p.Spec.SecurityContext.FSGroup != 65532 ||
+		!reflect.DeepEqual(c.Env, []corev1.EnvVar{{Name: "HOME", Value: "/tmp"}}) {
+		t.Errorf("installer must run as the toolbox does, with a writable HOME: %+v %+v", c.SecurityContext, c.Env)
+	}
 }
 
 func TestHostedToolbox(t *testing.T) {
@@ -155,5 +159,8 @@ func TestHostedObjectsRejectBadInput(t *testing.T) {
 	}
 	if _, err := newHostedObjects("0123456789ab", "t", netip.MustParseAddrPort("0.0.0.0:6443"), "", false); err == nil {
 		t.Error("unspecified api accepted")
+	}
+	if _, err := newHostedObjects("0123456789ab", "t", netip.MustParseAddrPort("10.1.2.3:0"), "", false); err == nil {
+		t.Error("port 0 accepted")
 	}
 }

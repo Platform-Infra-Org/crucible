@@ -30,18 +30,23 @@ func (c *ClusterRunner) RunScript(ctx context.Context, inst *Instance, s ScriptS
 	if !validLabID(inst.ID) || !validService(s.Service) {
 		return ScriptResult{}, errors.New("invalid lab id or service")
 	}
-	// `timeout` inside the pod kills the compose client if our stream dies first.
-	// ponytail: like local labs, the process inside the service may linger until the lab is destroyed.
-	secs := int(math.Ceil(s.Timeout.Seconds())) + 5
-	cmd := []string{"timeout", "-s", "KILL", strconv.Itoa(secs), "docker", "compose", "exec", "-T"}
+	cmd := []string{"docker", "compose", "exec", "-T"}
 	for _, k := range slices.Sorted(maps.Keys(s.Env)) {
 		cmd = append(cmd, "-e", k+"="+s.Env[k])
 	}
-	cmd = append(cmd, s.Service, "sh", "-s")
+	return c.runScript(ctx, labNamespace(inst.ID), labContainer, append(cmd, s.Service, "sh", "-s"), s)
+}
+
+// runScript runs cmd in the lab pod's container under `timeout`, the script on stdin. `timeout` inside the pod
+// kills the command if our stream dies first. A script that runs past s.Timeout is a timed-out result, not an error.
+// ponytail: like local labs, the process the command started may linger until the lab is destroyed.
+func (c *ClusterRunner) runScript(ctx context.Context, ns, container string, cmd []string, s ScriptSpec) (ScriptResult, error) {
+	secs := int(math.Ceil(s.Timeout.Seconds())) + 5
+	cmd = append([]string{"timeout", "-s", "KILL", strconv.Itoa(secs)}, cmd...)
 	sctx, cancel := context.WithTimeout(ctx, s.Timeout)
 	defer cancel()
 	out := &ap.Capped{}
-	err := c.execFn()(sctx, labNamespace(inst.ID), labPod, cmd,
+	err := c.execFn()(sctx, ns, labPod, container, cmd,
 		remotecommand.StreamOptions{Stdin: bytes.NewReader(s.Script), Stdout: out, Stderr: out})
 	var exit utilexec.ExitError
 	switch {
@@ -63,15 +68,19 @@ func (c *ClusterRunner) OpenPTY(ctx context.Context, inst *Instance, service str
 	if !validLabID(inst.ID) || !validService(service) {
 		return nil, errors.New("invalid lab id or service")
 	}
+	return c.openPTY(ctx, labNamespace(inst.ID), labContainer, []string{"docker", "compose", "exec", service, "sh", "-c",
+		"if command -v bash >/dev/null 2>&1; then exec bash -l; else exec sh -l; fi"}, cols, rows), nil
+}
+
+// openPTY runs cmd in the lab pod's container over a TTY exec.
+func (c *ClusterRunner) openPTY(ctx context.Context, ns, container string, cmd []string, cols, rows int) PTY {
 	ctx, cancel := context.WithCancel(ctx)
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	p := &execPTY{in: inW, out: outR, sizes: make(chan remotecommand.TerminalSize, 1), done: make(chan struct{}), cancel: cancel}
 	p.sizes <- remotecommand.TerminalSize{Width: uint16(cols), Height: uint16(rows)}
-	cmd := []string{"docker", "compose", "exec", service, "sh", "-c",
-		"if command -v bash >/dev/null 2>&1; then exec bash -l; else exec sh -l; fi"}
 	go func() {
-		err := c.execFn()(ctx, labNamespace(inst.ID), labPod, cmd,
+		err := c.execFn()(ctx, ns, labPod, container, cmd,
 			remotecommand.StreamOptions{Stdin: inR, Stdout: outW, Tty: true, TerminalSizeQueue: p})
 		if err == nil {
 			err = io.EOF
@@ -79,7 +88,7 @@ func (c *ClusterRunner) OpenPTY(ctx context.Context, inst *Instance, service str
 		outW.CloseWithError(err)
 		inR.CloseWithError(err)
 	}()
-	return p, nil
+	return p
 }
 
 type execPTY struct {

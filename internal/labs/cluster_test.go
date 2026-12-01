@@ -61,10 +61,10 @@ func podReady(p *corev1.Pod) {
 }
 
 type execCall struct {
-	ns, pod string
-	cmd     []string
-	stdin   []byte
-	tty     bool
+	ns, pod, container string
+	cmd                []string
+	stdin              []byte
+	tty                bool
 }
 
 type fakeExec struct {
@@ -73,13 +73,13 @@ type fakeExec struct {
 	fn    func(ctx context.Context, cmd []string, o remotecommand.StreamOptions) error
 }
 
-func (f *fakeExec) exec(ctx context.Context, ns, pod string, cmd []string, o remotecommand.StreamOptions) error {
+func (f *fakeExec) exec(ctx context.Context, ns, pod, container string, cmd []string, o remotecommand.StreamOptions) error {
 	var in []byte
 	if o.Stdin != nil && !o.Tty {
 		in, _ = io.ReadAll(o.Stdin)
 	}
 	f.mu.Lock()
-	f.calls = append(f.calls, execCall{ns, pod, cmd, in, o.Tty})
+	f.calls = append(f.calls, execCall{ns, pod, container, cmd, in, o.Tty})
 	fn := f.fn
 	f.mu.Unlock()
 	if fn != nil {
@@ -121,7 +121,7 @@ func TestProvisionCreatesIsolatedLab(t *testing.T) {
 		t.Fatalf("exec calls: %+v", fe.calls)
 	}
 	untar, up := fe.calls[0], fe.calls[1]
-	if untar.ns != ns || untar.pod != "lab" || !slices.Equal(untar.cmd, []string{"tar", "xzf", "-", "-C", "/lab"}) || string(untar.stdin) != "tarball" {
+	if untar.ns != ns || untar.pod != "lab" || untar.container != labContainer || !slices.Equal(untar.cmd, []string{"tar", "xzf", "-", "-C", "/lab"}) || string(untar.stdin) != "tarball" {
 		t.Fatalf("untar: %+v", untar)
 	}
 	if !slices.Equal(up.cmd, []string{"docker", "compose", "up", "-d", "--wait", "--quiet-pull"}) {

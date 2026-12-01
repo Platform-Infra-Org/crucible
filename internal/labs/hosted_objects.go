@@ -37,7 +37,7 @@ func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases stri
 	if !validLabID(id) {
 		return hostedObjects{}, fmt.Errorf("invalid lab id %q", id)
 	}
-	if !api.IsValid() || api.Addr().IsUnspecified() || !api.Addr().Is4() {
+	if !api.IsValid() || api.Addr().IsUnspecified() || !api.Addr().Is4() || api.Port() == 0 {
 		return hostedObjects{}, errors.New("the host API endpoint must be a specific IPv4 address and port")
 	}
 	ns := labNamespace(id)
@@ -50,6 +50,10 @@ func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases stri
 	}
 	q := func(s string) resource.Quantity { return resource.MustParse(s) }
 	tcp := ptr.To(corev1.ProtocolTCP)
+	nonRoot := func() *corev1.SecurityContext {
+		return &corev1.SecurityContext{RunAsNonRoot: ptr.To(true), RunAsUser: ptr.To(int64(65532)), RunAsGroup: ptr.To(int64(65532)),
+			AllowPrivilegeEscalation: ptr.To(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}
+	}
 
 	installerMeta := meta(installerName)
 	installerMeta.Labels[controlLabel] = "control"
@@ -59,8 +63,11 @@ func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases stri
 		RestartPolicy:         corev1.RestartPolicyNever,
 		ActiveDeadlineSeconds: ptr.To(int64(600)),
 		InitContainers:        []corev1.Container{imdsGuardContainer()},
+		SecurityContext:       &corev1.PodSecurityContext{FSGroup: ptr.To(int64(65532))},
 		Containers: []corev1.Container{{
 			Name: "installer", Image: toolboxImage, Command: []string{"sh", "-c", installCmd},
+			Env:                      []corev1.EnvVar{{Name: "HOME", Value: "/tmp"}}, // helm's cache
+			SecurityContext:          nonRoot(),
 			TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError,
 		}},
 	}}
@@ -81,9 +88,8 @@ func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases stri
 				{Name: "CRUCIBLE_CONTEXT", Value: "crucible"},
 				{Name: "HOME", Value: "/tmp"},
 			},
-			VolumeMounts: []corev1.VolumeMount{{Name: "lab", MountPath: "/lab"}, {Name: "vcluster", MountPath: "/vcluster", ReadOnly: true}},
-			SecurityContext: &corev1.SecurityContext{RunAsNonRoot: ptr.To(true), RunAsUser: ptr.To(int64(65532)), RunAsGroup: ptr.To(int64(65532)),
-				AllowPrivilegeEscalation: ptr.To(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}},
+			VolumeMounts:    []corev1.VolumeMount{{Name: "lab", MountPath: "/lab"}, {Name: "vcluster", MountPath: "/vcluster", ReadOnly: true}},
+			SecurityContext: nonRoot(),
 		}},
 		Volumes: []corev1.Volume{
 			{Name: "lab", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},

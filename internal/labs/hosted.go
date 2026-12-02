@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
-	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -39,7 +38,7 @@ func (h *HostedClusterRunner) Provision(context.Context, *Instance, []byte, stri
 }
 
 // ProvisionLab creates lab-<id> and its policies, installs the vCluster, starts the toolbox, then unpacks the
-// bundle there and installs the lab's charts into the vCluster. A second attempt is harmless.
+// bundle there and installs the lab's charts into the vCluster. Run once per lab: a failure ends the lab.
 func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, lab *content.Lab) error {
 	if !validLabID(inst.ID) || lab.Cluster == nil {
 		return errors.New("invalid lab id or not a cluster lab")
@@ -56,38 +55,45 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 	if err != nil {
 		return err
 	}
-	names := make([]string, len(spec.Charts))
-	for i, ch := range spec.Charts {
-		names[i] = ch.Name
-	}
-	o, err := newHostedObjects(inst.ID, h.Toolbox, api, strings.Join(names, " "), ResourcesOf(lab))
+	o, err := newHostedObjects(inst.ID, h.Toolbox, api, clusterlab.Releases(spec), ResourcesOf(lab))
 	if err != nil {
 		return err
 	}
 	cs, ns := h.Kube.Client, o.Namespace.Name
 	core := cs.CoreV1()
-	create := func(steps ...func() error) error {
-		for _, step := range steps {
-			if err := step(); err != nil && !apierrors.IsAlreadyExists(err) {
-				return fmt.Errorf("creating the lab namespace: %w", err)
+	// step creates one object, named in its error; one that already exists is left as it is.
+	type step struct {
+		what   string
+		create func() error
+	}
+	create := func(steps ...step) error {
+		for _, s := range steps {
+			if err := s.create(); err != nil && !apierrors.IsAlreadyExists(err) {
+				return fmt.Errorf("creating %s: %w", s.what, err)
 			}
 		}
 		return nil
 	}
 	mo := metav1.CreateOptions{}
 	if err := create(
-		func() error { _, err := core.Namespaces().Create(ctx, o.Namespace, mo); return err },
-		func() error { _, err := core.ResourceQuotas(ns).Create(ctx, o.Quota, mo); return err },
-		func() error { _, err := core.ResourceQuotas(ns).Create(ctx, o.Reserved, mo); return err },
-		func() error { _, err := core.LimitRanges(ns).Create(ctx, o.Limits, mo); return err },
-		func() error { _, err := cs.NetworkingV1().NetworkPolicies(ns).Create(ctx, o.Network, mo); return err },
-		func() error {
+		step{"namespace " + ns, func() error { _, err := core.Namespaces().Create(ctx, o.Namespace, mo); return err }},
+		step{"resource quota " + o.Quota.Name, func() error { _, err := core.ResourceQuotas(ns).Create(ctx, o.Quota, mo); return err }},
+		step{"resource quota " + o.Reserved.Name, func() error { _, err := core.ResourceQuotas(ns).Create(ctx, o.Reserved, mo); return err }},
+		step{"limit range " + o.Limits.Name, func() error { _, err := core.LimitRanges(ns).Create(ctx, o.Limits, mo); return err }},
+		step{"network policy " + o.Network.Name, func() error {
+			_, err := cs.NetworkingV1().NetworkPolicies(ns).Create(ctx, o.Network, mo)
+			return err
+		}},
+		step{"network policy " + o.ControlAPI.Name, func() error {
 			_, err := cs.NetworkingV1().NetworkPolicies(ns).Create(ctx, o.ControlAPI, mo)
 			return err
-		},
-		func() error { _, err := core.ServiceAccounts(ns).Create(ctx, o.InstallerSA, mo); return err },
-		func() error { _, err := cs.RbacV1().RoleBindings(ns).Create(ctx, o.InstallerBinding, mo); return err },
-		func() error { _, err := core.Pods(ns).Create(ctx, o.Installer, mo); return err },
+		}},
+		step{"service account " + o.InstallerSA.Name, func() error { _, err := core.ServiceAccounts(ns).Create(ctx, o.InstallerSA, mo); return err }},
+		step{"role binding " + o.InstallerBinding.Name, func() error {
+			_, err := cs.RbacV1().RoleBindings(ns).Create(ctx, o.InstallerBinding, mo)
+			return err
+		}},
+		step{"pod " + o.Installer.Name, func() error { _, err := core.Pods(ns).Create(ctx, o.Installer, mo); return err }},
 	); err != nil {
 		return err
 	}
@@ -98,7 +104,7 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 	if !ok {
 		return fmt.Errorf("installing the virtual cluster: %s", tailOf([]byte(msg)))
 	}
-	if err := create(func() error { _, err := core.Pods(ns).Create(ctx, o.Toolbox, mo); return err }); err != nil {
+	if err := create(step{"pod " + o.Toolbox.Name, func() error { _, err := core.Pods(ns).Create(ctx, o.Toolbox, mo); return err }}); err != nil {
 		return err
 	}
 	if err := h.Kube.waitReady(ctx, ns); err != nil {
@@ -133,8 +139,8 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 
 var errNoAPIAddress = errors.New("hosted cluster labs: cannot read the Kubernetes API address")
 
-// apiAddress is the host API endpoint the lab's control pods may reach: the first address of default/kubernetes,
-// with its https port.
+// apiAddress is the host API endpoint the lab's control pods may reach: the first IPv4 address of default/kubernetes,
+// with its https port (the lab's policy is IPv4 only).
 func (h *HostedClusterRunner) apiAddress(ctx context.Context) (netip.AddrPort, error) {
 	ep, err := h.Kube.Client.CoreV1().Endpoints("default").Get(ctx, "kubernetes", metav1.GetOptions{})
 	if err != nil {
@@ -142,11 +148,13 @@ func (h *HostedClusterRunner) apiAddress(ctx context.Context) (netip.AddrPort, e
 	}
 	for _, s := range ep.Subsets {
 		for _, p := range s.Ports {
-			if p.Name != "https" || len(s.Addresses) == 0 {
+			if p.Name != "https" {
 				continue
 			}
-			if a, err := netip.ParseAddr(s.Addresses[0].IP); err == nil {
-				return netip.AddrPortFrom(a, uint16(p.Port)), nil
+			for _, addr := range s.Addresses {
+				if a, err := netip.ParseAddr(addr.IP); err == nil && a.Unmap().Is4() {
+					return netip.AddrPortFrom(a.Unmap(), uint16(p.Port)), nil
+				}
 			}
 		}
 	}

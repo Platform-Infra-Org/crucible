@@ -39,6 +39,7 @@ test('over the limit is marked on the value; the lobby says who can fix it, once
   const over = { ...base, requested: { ...base.requested, cpu: '3' }, over_ceiling: true, fits: false, above_default: true }
   let h = renderToStaticMarkup(<ResourcesPanel lobby capacity={over} />)
   expect(h).toContain('<td>3 CPU<strong class="warn"> · Over the limit</strong></td>')
+  expect(h.match(/role="status"/g)).toHaveLength(1) // one live region for every verdict line
   expect(h).toContain("Too big for Crucible&#x27;s cluster: it asks for more than one lab may have. Tell the training&#x27;s editors, or pick a cluster of your own.")
   expect(h).not.toContain('room for it') // the refusal says it all
   expect(h).not.toContain('approver')

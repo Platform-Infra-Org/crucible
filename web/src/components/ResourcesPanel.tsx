@@ -48,7 +48,7 @@ export function ResourcesPanel({ capacity: c, lobby = false }: { capacity: Capac
   return (
     <section className="panel resources" aria-label="Resources">
       <h5>Size on Crucible&apos;s cluster</h5>
-      {verdict(c, lobby).map((v) => <p key={v} className={ok ? 'muted' : 'warn'} role="status">{v}</p>)}
+      <div role="status">{verdict(c, lobby).map((v) => <p key={v} className={ok ? 'muted' : 'warn'}>{v}</p>)}</div>
       <div className="table-wrap">
         <table className="grid resources-table">
           <thead><tr><th scope="col"><span className="sr-only">Resource</span></th><th scope="col">Asks for</th><th scope="col">Most per lab</th></tr></thead>

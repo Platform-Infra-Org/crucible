@@ -486,8 +486,6 @@ func (d *deadlineRunner) Destroy(ctx context.Context, in *Instance) error {
 	return d.fakeRunner.Destroy(ctx, in)
 }
 
-// An agent reconnecting with a cluster lab that ended while it was offline removes it through the cluster runner, with
-// a cluster destroy's time; a running cluster lab it no longer has ends.
 // The laptop never has a lab on Crucible's cluster: an agent reconnecting with nothing must not end it.
 func TestReconcileAgentLeavesHostedLabs(t *testing.T) {
 	f := setup(t, true)
@@ -514,6 +512,8 @@ func TestReconcileAgentLeavesHostedLabs(t *testing.T) {
 	}
 }
 
+// An agent reconnecting with a cluster lab that ended while it was offline removes it through the cluster runner, with
+// a cluster destroy's time; a running cluster lab it no longer has ends.
 func TestReconcileAgentWithClusterLabs(t *testing.T) {
 	f := setup(t, true)
 	ctx := context.Background()

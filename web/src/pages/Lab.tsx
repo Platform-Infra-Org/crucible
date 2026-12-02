@@ -44,6 +44,13 @@ export function endMessage(lab: LabView): string {
   return endMessages[lab.end_reason ?? ''] ?? 'This lab has ended.'
 }
 
+// quenching: what a cluster lab being removed says, by where it ran.
+export function quenching(lab: LabView): string {
+  return lab.cluster_context === HOSTED_CONTEXT
+    ? "Quenching: removing the lab from Crucible's cluster…"
+    : 'Quenching: removing the lab from your cluster…'
+}
+
 // An aws lab's estimate, resource by resource: what the plan creates and what each costs an hour at AWS list prices.
 function EstimateLines({ b }: { b: EstimateBreakdown }) {
   return (
@@ -115,7 +122,7 @@ export function LabPage() {
   if (!info) return <Loader label="Opening the workshop…" />
   if (lab?.state === 'provisioning') return <Loader label="Heating the crucible: provisioning your lab…" lines={lab.log} />
   if (lab?.state === 'destroying' && lab.runtime === 'aws') return <Loader label="Quenching: terraform is tearing down your cloud resources…" />
-  if (lab?.state === 'destroying' && lab.runtime === 'cluster') return <Loader label="Quenching: removing the lab from your cluster…" />
+  if (lab?.state === 'destroying' && lab.runtime === 'cluster') return <Loader label={quenching(lab)} />
   if (lab?.state === 'waking') return <WakingLab lab={lab} setLab={setLab} />
   if (lab?.state === 'asleep') return <AsleepLab lab={lab} setLab={setLab} title={info.title} back={back} />
   if (lab && (lab.state === 'ready' || lab.state === 'destroying')) return <LabWorkspace lab={lab} setLab={setLab} title={info.title} back={back} />

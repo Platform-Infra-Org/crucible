@@ -55,14 +55,6 @@ func (c *Cluster) proxy(id string) *Proxy {
 
 func container(id string) string { return "crucible-lab-" + id }
 
-func releases(s ap.ClusterSpec) string {
-	names := make([]string, len(s.Charts))
-	for i, ch := range s.Charts {
-		names[i] = ch.Name
-	}
-	return strings.Join(names, " ")
-}
-
 // openProxy starts the lab's proxy and writes the toolbox's kubeconfig: the proxy's address and certificate, its token,
 // the lab's namespace as the default. Mode 0600: the toolbox runs as this user.
 func (c *Cluster) openProxy(ctx context.Context, id string, s ap.ClusterSpec) error {
@@ -105,7 +97,7 @@ func (c *Cluster) startToolbox(ctx context.Context, id string, s ap.ClusterSpec)
 	args := []string{"run", "-d", "--name", container(id), "--label", "crucible.lab=" + id,
 		"--add-host", "host.docker.internal:host-gateway", "-v", filepath.Join(c.Dir, id) + ":/lab:ro",
 		"-e", "KUBECONFIG=/lab/kubeconfig", "-e", "LAB_NAMESPACE=" + clusterlab.Namespace(id), "-e", "LAB_ID=" + id,
-		"-e", "LAB_RELEASES=" + releases(s), "-e", "CRUCIBLE_CONTEXT=" + s.Context, "-e", "HOME=/tmp"}
+		"-e", "LAB_RELEASES=" + clusterlab.Releases(s), "-e", "CRUCIBLE_CONTEXT=" + s.Context, "-e", "HOME=/tmp"}
 	if u := userFlag(); u != "" {
 		args = append(args, "--user", u)
 	}

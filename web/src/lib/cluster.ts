@@ -14,7 +14,8 @@ export function rememberedContext(): string | null {
   try { return localStorage.getItem(KEY) } catch { return null }
 }
 
-// pickContext preselects the remembered context if the agent still reports it, or the only one there is.
+// pickContext preselects the remembered context if it is still offered (Crucible's cluster or one the agent reports),
+// or the only one there is.
 export function pickContext(contexts: KubeContext[], remembered: string | null): string {
   if (remembered && contexts.some((c) => c.name === remembered)) return remembered
   return contexts.length === 1 ? contexts[0].name : ''

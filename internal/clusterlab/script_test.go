@@ -71,3 +71,5 @@ func TestCheckSpec(t *testing.T) {
 		}
 	}
 }
+
+func TestReleases(t *testing.T) { eq(t, Releases(spec), "web db") }

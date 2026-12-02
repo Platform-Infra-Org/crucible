@@ -537,7 +537,7 @@ body { margin: 0; }
           <tr><th scope="row">Public address</th><td>Elastic IP</td><td>A fixed IP your domain points at. <b>Only with <code>access = public</code></b>. With <code>ssm</code> there is none: the SCPs deny <code>ec2:AllocateAddress</code>, and nothing could reach it anyway.</td></tr>
           <tr><th scope="row">Firewall</th><td>Security group <code>crucible-web</code></td><td>Lets in only ports 80 (certificate checks, the redirect) and 443 (HTTPS). No SSH port at all: a shell goes through SSM. <b>With <code>access = ssm</code></b>: no inbound rules at all; the SSM tunnel needs none.</td></tr>
           <tr><th scope="row">Network</th><td>Default VPC and subnet</td><td>Already there in most accounts. No NAT gateway or load balancer, which keeps it cheap. <b>With <code>access = ssm</code></b>: the node goes into the existing subnet given to <code>init --subnet-id</code> (ours: <code>spokeSubnet1</code> of the networking team's VPC), so no default VPC is needed.</td></tr>
-          <tr><th scope="row">Node identity</th><td>IAM role <code>crucible-node</code> and its instance profile</td><td>What the node, and its pods other than lab pods, may do in AWS. See <a href="#iam-roles">IAM roles</a>.</td></tr>
+          <tr><th scope="row">Node identity</th><td>IAM role <code>crucible-node</code> and its instance profile</td><td>What the node may do in AWS: the host itself and the pods on its network (the API and the backup job). Every other pod is cut off from these credentials (IMDS hop limit 1). See <a href="#iam-roles">IAM roles</a>.</td></tr>
           <tr><th scope="row">Metadata service</th><td>EC2 IMDSv2, hop limit 1</td><td>Hands the node role's credentials to programs on the node; a token is required, and only the host network gets one: the node's own programs, the API pod and the backup job. See <a href="#imds">IMDS</a>.</td></tr>
           <tr><th scope="row">Settings and secrets</th><td>SSM Parameter Store</td><td><code>/crucible/env</code> (node settings), the Helm values, and encrypted parameters for the sign-in client secret, the database password, the quiz secret and the git webhook secret (all made by Terraform), plus the optional <code>git_credentials</code> and <code>smtp_password</code> from your settings. Each deploy copies them, and the <code>smtp_*</code> settings that are set, into the Kubernetes Secret <code>crucible-secrets</code>, together with <code>CRUCIBLE_SECRET_KEY</code> from the persistent stack. The SSH host keys Crucible pins live in Postgres, so a pod restart keeps them.</td></tr>
           <tr><th scope="row">Wake and sleep</th><td>EventBridge Scheduler and its role <code>crucible-scheduler</code></td><td>Starts the node at 07:30 and stops it at 19:30, Monday to Friday, in your time zone (default <code>Europe/Bucharest</code>), to save money at night.</td></tr>
@@ -826,7 +826,7 @@ body { margin: 0; }
     <div class="figure">
       <svg viewBox="0 0 1100 600" role="img" aria-labelledby="d4t d4d">
         <title id="d4t">Inside the node</title>
-        <desc id="d4d">Traefik routes HTTPS to the crucible Deployment, which uses Postgres and a backup CronJob. Crucible creates plan pods in crucible-estimates and workspace and terraform pods in each lab namespace, which is fenced by a NetworkPolicy, quota and Pod Security baseline. RBAC and an admission policy confine the service account.</desc>
+        <desc id="d4d">Traefik routes HTTPS to the crucible Deployment, which uses Postgres and a backup CronJob. Crucible creates plan pods in crucible-estimates and workspace and terraform pods in each AWS lab namespace; with hosted cluster labs on, a hosted lab's namespace holds the vCluster installer, the vCluster and the pods synced out of it, and the toolbox. Every lab namespace is fenced by a NetworkPolicy, quotas and Pod Security baseline. RBAC and an admission policy confine the service account.</desc>
         <rect class="zone" x="10" y="10" width="1080" height="580" rx="14"/>
         <text class="zl" x="30" y="38">THE EC2 NODE · k3s, one node, sysbox runtime</text>
 
@@ -950,7 +950,9 @@ body { margin: 0; }
         IMDS can tell and still find <code>postgres</code> by name. They are Crucible's own, in namespace <code>crucible</code>; Pod
         Security baseline keeps <code>hostNetwork</code> out of every <code>lab-*</code> namespace. The API listens on the node's
         port 8080, which nothing else on the node uses and the security group keeps closed; Traefik reaches it through the
-        Service as before.</p></div>
+        Service as before. Being the host on the network also means the API can reach services that listen only on the
+        node's loopback (k3s's own ports on <code>127.0.0.1</code>, the SSM agent); nothing in Crucible calls them, and no lab
+        pod shares that network.</p></div>
       <div><h3>Why lab pods can't reach it</h3><p>The node role may assume any lab's role. The hop limit alone keeps every pod's
         token request unanswered. Crucible's lab pods are also blocked from IMDS: a NetworkPolicy egress deny to
         <code>169.254.169.254</code>, <code>AWS_EC2_METADATA_DISABLED</code> in the pod, and an init container that waits until the

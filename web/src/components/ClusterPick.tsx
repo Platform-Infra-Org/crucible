@@ -1,7 +1,8 @@
 import { Link } from 'react-router'
 import type { KubeContext } from '../types'
 
-// ClusterPick: which context of the trainee's kubeconfig the lab runs on, and consent for a cluster-wide lab.
+// ClusterPick: where the lab runs (Crucible's cluster when the server offers it, or a context of the trainee's
+// kubeconfig), and consent for a cluster-wide lab on the trainee's own cluster.
 export function ClusterPick({ contexts, value, onChange, clusterWide, consent, onConsent }: {
   contexts: KubeContext[]; value: string; onChange: (name: string) => void; clusterWide: boolean; consent: boolean; onConsent: (ok: boolean) => void
 }) {

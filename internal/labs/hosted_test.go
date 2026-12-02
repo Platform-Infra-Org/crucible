@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/remotecommand"
@@ -84,10 +86,9 @@ func TestHostedProvisionOrderAndScripts(t *testing.T) {
 		t.Fatalf("control api egress = %+v", r)
 	}
 	tb, _ := cs.CoreV1().Pods("lab-"+testID).Get(context.Background(), labPod, metav1.GetOptions{})
-	for _, e := range tb.Spec.Containers[0].Env {
-		if e.Name == "LAB_RELEASES" && e.Value != "forge extra" {
-			t.Fatalf("LAB_RELEASES = %q", e.Value)
-		}
+	if i := slices.IndexFunc(tb.Spec.Containers[0].Env, func(e corev1.EnvVar) bool { return e.Name == "LAB_RELEASES" }); i < 0 ||
+		tb.Spec.Containers[0].Env[i].Value != "forge extra" {
+		t.Fatalf("LAB_RELEASES: %+v", tb.Spec.Containers[0].Env)
 	}
 
 	ns := "lab-" + testID
@@ -305,6 +306,43 @@ func TestHostedRefusesOversizedManifests(t *testing.T) {
 	}}
 	err := hostedRunner(hostedCluster(installerSucceeded), fe).ProvisionLab(context.Background(), &Instance{ID: testID}, hostedLab())
 	if err == nil || !strings.Contains(err.Error(), "renders more than 16 MiB") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// The control pods' policy is IPv4: an IPv6 endpoint address is skipped, and an endpoint without an https port is no
+// address at all.
+func TestHostedAPIAddress(t *testing.T) {
+	ep := func(ports []corev1.EndpointPort, ips ...string) *HostedClusterRunner {
+		var addrs []corev1.EndpointAddress
+		for _, ip := range ips {
+			addrs = append(addrs, corev1.EndpointAddress{IP: ip})
+		}
+		cs := fake.NewClientset(&corev1.Endpoints{ObjectMeta: metav1.ObjectMeta{Name: "kubernetes", Namespace: "default"},
+			Subsets: []corev1.EndpointSubset{{Addresses: addrs, Ports: ports}}})
+		return hostedRunner(cs, &fakeExec{})
+	}
+	https := []corev1.EndpointPort{{Name: "https", Port: 6443}}
+	got, err := ep(https, "fd00::1", "10.0.0.5").apiAddress(context.Background())
+	if err != nil || got != netip.MustParseAddrPort("10.0.0.5:6443") {
+		t.Fatalf("IPv6 first: %v %v", got, err)
+	}
+	if _, err := ep(https, "fd00::1").apiAddress(context.Background()); !errors.Is(err, errNoAPIAddress) {
+		t.Fatalf("IPv6 only: %v", err)
+	}
+	if _, err := ep([]corev1.EndpointPort{{Name: "metrics", Port: 9100}}, "10.0.0.5").apiAddress(context.Background()); !errors.Is(err, errNoAPIAddress) {
+		t.Fatalf("no https port: %v", err)
+	}
+}
+
+// A create that fails names the object.
+func TestHostedCreateErrorNamesTheObject(t *testing.T) {
+	cs := hostedCluster(installerSucceeded)
+	cs.PrependReactor("create", "limitranges", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("admission webhook denied")
+	})
+	err := hostedRunner(cs, &fakeExec{}).ProvisionLab(context.Background(), &Instance{ID: testID}, hostedLab())
+	if err == nil || !strings.HasPrefix(err.Error(), "creating limit range lab-limits: admission webhook denied") {
 		t.Fatalf("err = %v", err)
 	}
 }

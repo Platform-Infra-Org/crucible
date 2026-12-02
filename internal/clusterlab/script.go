@@ -35,6 +35,15 @@ func CheckSpec(s ap.ClusterSpec) error {
 	return nil
 }
 
+// Releases is the space-joined chart names: the toolbox's LAB_RELEASES.
+func Releases(s ap.ClusterSpec) string {
+	names := make([]string, len(s.Charts))
+	for i, ch := range s.Charts {
+		names[i] = ch.Name
+	}
+	return strings.Join(names, " ")
+}
+
 // NamespaceScript creates and labels the lab's namespace.
 func NamespaceScript(id string) string {
 	ns := Namespace(id)

@@ -41,9 +41,9 @@
       "prBodyNotes": ["Also update `sysbox_sha256_amd64` in deploy/aws/main/variables.tf to the new .deb's digest."]
     },
     {
-      "description": "The Argo CD CLI, and any Argo CD image or chart, move together",
-      "matchDepNames": ["argoproj/argo-cd"],
-      "groupName": "argo-cd"
+      "description": "k3s tags carry a build suffix (v1.34.1+k3s1): order by it too",
+      "matchDepNames": ["k3s-io/k3s"],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\+k3s(?<build>\\d+)$"
     },
     {
       "description": "A vCluster bump changes how every hosted lab starts: run the cluster check",

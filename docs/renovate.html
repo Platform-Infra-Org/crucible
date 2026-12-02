@@ -137,8 +137,8 @@ pre .c { color: var(--muted); }
   </table></div>
   <div class="cols">
     <div><h3>How a pull request is checked</h3><p>The normal <code>checks</code> workflow runs on every Renovate pull request, like any other. Go bumps run <code>go mod tidy</code> for you.</p></div>
-    <div><h3>vCluster bumps</h3><p>A new vCluster chart changes how every hosted lab starts. Those pull requests carry the <code>run-cluster-check</code> label. Run <code>KEYCLOAK_PORT=8082 make cluster-check</code> before you merge.</p></div>
-    <div><h3>What a reviewer reads</h3><p>The release notes Renovate puts in the description. For the Argo CD group, check that the CLI, chart and images all moved together. For Sysbox, update <code>sysbox_sha256_amd64</code> to the new package's digest in the same pull request. For <code>labImage</code>, check the new digest is the multi-arch index.</p></div>
+    <div><h3>vCluster bumps</h3><p>A new vCluster chart changes how every hosted lab starts. Those pull requests carry the <code>run-cluster-check</code> label, a marker for the reviewer: no workflow acts on it. Run <code>KEYCLOAK_PORT=8082 make cluster-check</code> by hand before you merge.</p></div>
+    <div><h3>What a reviewer reads</h3><p>The release notes Renovate puts in the description. For Sysbox, update <code>sysbox_sha256_amd64</code> to the new package's digest in the same pull request. For <code>labImage</code>, check the new digest is the multi-arch index.</p></div>
   </div>
 </section>
 
@@ -185,7 +185,7 @@ pre .c { color: var(--muted); }
 }</code></pre>
   <p>It matches only files under <code>modules/*/lab/</code>, groups the Argo CD chart, images and manifests into one pull request, and merges patch updates by itself. Minor and major updates wait for a person.</p>
   <h3>CI check</h3>
-  <p>Branch protection can only require a check that exists, so add <code>.github/workflows/checks.yml</code>. It downloads the <code>crucible</code> release binary (the same tarballs the GitHub Releases page lists) and runs <code>crucible lint .</code>, which fails when a lab or quiz is malformed. Adapt the <code>--repo</code> value if your Crucible releases live elsewhere.</p>
+  <p>Branch protection can only require a check that exists, so add <code>.github/workflows/checks.yml</code>. It downloads the <code>crucible</code> release binary (the same tarballs the GitHub Releases page lists) and runs <code>crucible lint .</code>, which fails when a lab or quiz is malformed. Adapt the <code>--repo</code> value if your Crucible releases live elsewhere. <code>github.token</code> reads only the training repo itself: when the Crucible repo is private, put a fine-grained personal access token or a GitHub App token with read access to its releases in a secret and use it as <code>GH_TOKEN</code>.</p>
   <pre><code>name: checks
 on: [pull_request]
 jobs:

@@ -115,14 +115,6 @@ spec:
     # installer there could read the plan runs' secrets.
     - expression: "request.resource.resource != 'serviceaccounts' || (request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer')"
       message: crucible serve may only create the service account vcluster-installer, in a lab-<id> namespace
-    - expression: >-
-        request.resource.resource != 'rolebindings' ||
-        (request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer' &&
-         object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'crucible-vcluster' &&
-         has(object.subjects) && size(object.subjects) == 1 &&
-         object.subjects[0].kind == 'ServiceAccount' && object.subjects[0].name == 'vcluster-installer' &&
-         has(object.subjects[0].namespace) && object.subjects[0].namespace == request.namespace)
-      message: crucible serve may only bind crucible-vcluster to a lab-<id> namespace's own vcluster-installer
     {{- end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -132,6 +124,36 @@ spec:
   policyName: crucible-labs-only
   validationActions: [Deny]
 {{- if .Values.hostedClusterLabs.enabled }}
+---
+# Hosted cluster labs: the one role binding Crucible may create. A policy of its own that matches only role bindings:
+# the API server type-checks roleRef and subjects against every kind a policy matches, and in crucible-labs-only each
+# other kind would carry a warning.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: crucible-lab-installer-binding }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [rbac.authorization.k8s.io], apiVersions: [v1], operations: [CREATE], resources: [rolebindings] }
+  matchConditions:
+    - name: crucible-api-only
+      expression: "request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:crucible'"
+  validations:
+    - expression: >-
+        request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer' &&
+        object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'crucible-vcluster' &&
+        has(object.subjects) && size(object.subjects) == 1 &&
+        object.subjects[0].kind == 'ServiceAccount' && object.subjects[0].name == 'vcluster-installer' &&
+        has(object.subjects[0].namespace) && object.subjects[0].namespace == request.namespace
+      message: crucible serve may only bind crucible-vcluster to a lab-<id> namespace's own vcluster-installer
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: crucible-lab-installer-binding }
+spec:
+  policyName: crucible-lab-installer-binding
+  validationActions: [Deny]
 ---
 # Hosted cluster labs (internal/labs hosted_objects.go): what each lab's vcluster-installer may do, granted by a
 # RoleBinding in its own lab-<id> namespace only (never a ClusterRoleBinding). The vCluster 0.37.7 chart's Role rules,

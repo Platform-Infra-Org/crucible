@@ -93,6 +93,11 @@ CRUCIBLE_TEST_KUBECONFIG="$root/.local/kind/kubeconfig" CRUCIBLE_TEST_STRICT=1 \
   go test -tags cluster -run TestClusterPSAPolicy -count=1 -timeout 5m -v ./internal/labs/
 render true # the dev policy for the real run: lab pods are privileged on kind
 
+echo "== the admission policies type-check cleanly on the API server"
+vaps() { kubectl --context "$ctx" get validatingadmissionpolicy -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.generation} {.status.observedGeneration} {.status.typeChecking.expressionWarnings}{"\n"}{end}'; }
+for _ in $(seq 30); do awk '$2 != $3 { bad=1 } END { exit bad }' <<<"$(vaps)" && break; sleep 1; done
+if awk 'NF > 3 { print; bad=1 } END { exit !bad }' <<<"$(vaps)"; then echo "admission policy type-check warnings (above)"; exit 1; fi
+
 echo "== aws labs: the service account may delete pods only inside lab namespaces"
 kubectl --context "$ctx" create namespace lab-e2edelete --dry-run=client -o yaml | kubectl --context "$ctx" apply -f -
 kubectl --context "$ctx" label namespace lab-e2edelete crucible.io/lab=e2edelete --overwrite >/dev/null

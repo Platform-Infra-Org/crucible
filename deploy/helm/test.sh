@@ -154,7 +154,7 @@ if helm template t "$chart" $aws --set clusterLabs.enabled=false >/dev/null 2>&1
 if helm template t "$chart" $base --set awsLabs.enabled=true >/dev/null 2>&1; then echo "aws labs need the lab account's role ARNs"; exit 1; fi
 # Hosted cluster labs: a vCluster per lab in lab-<id> on Crucible's cluster. Off by default; when on, Crucible may create
 # only the installer's account and its binding to crucible-vcluster, and only Crucible marks a pod as the control plane.
-if grep -qE 'CRUCIBLE_HOSTED_CLUSTER_LABS|crucible-vcluster|crucible-lab-control-label|serviceaccounts|endpoints' <<<"$out"; then
+if grep -qE 'CRUCIBLE_HOSTED_CLUSTER_LABS|crucible-vcluster|crucible-lab-control-label|crucible-lab-installer-binding|serviceaccounts|endpoints' <<<"$out"; then
   echo "hosted cluster labs must be opt-in"; exit 1
 fi
 hosted="$base --set hostedClusterLabs.enabled=true --set toolboxImage=x@sha256:y"
@@ -185,12 +185,23 @@ named RoleBinding crucible-api-endpoint | grep -q 'kind: ServiceAccount, name: c
 only=$(named ValidatingAdmissionPolicy crucible-labs-only)
 for want in 'operations: \[CREATE\], resources: \[serviceaccounts\]' \
   'apiGroups: \[rbac.authorization.k8s.io\], apiVersions: \[v1\], operations: \[CREATE\], resources: \[rolebindings\]' \
-  "request.resource.resource != 'serviceaccounts' || (request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer')" \
-  "object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'crucible-vcluster'" \
-  "size(object.subjects) == 1" "object.subjects\[0\].kind == 'ServiceAccount'" "object.subjects\[0\].name == 'vcluster-installer'" \
-  "object.subjects\[0\].namespace == request.namespace"; do
+  "request.resource.resource != 'serviceaccounts' || (request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer')"; do
   grep -q -- "$want" <<<"$only" || { echo "crucible-labs-only: missing $want"; exit 1; }
 done
+# The binding's shape lives in a policy of its own that matches only role bindings: in crucible-labs-only, the API
+# server type-checks roleRef and subjects against every kind it matches and reports each as a warning.
+if grep -q 'roleRef' <<<"$only"; then echo "crucible-labs-only: the role binding's shape belongs in crucible-lab-installer-binding"; exit 1; fi
+ib=$(named ValidatingAdmissionPolicy crucible-lab-installer-binding)
+for want in 'resourceRules:' '- { apiGroups: \[rbac.authorization.k8s.io\], apiVersions: \[v1\], operations: \[CREATE\], resources: \[rolebindings\] }' \
+  "expression: \"request.userInfo.username == 'system:serviceaccount:default:crucible'\"" \
+  "object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'crucible-vcluster'" \
+  "size(object.subjects) == 1" "object.subjects\[0\].kind == 'ServiceAccount'" "object.subjects\[0\].name == 'vcluster-installer'" \
+  "object.subjects\[0\].namespace == request.namespace" \
+  "message: crucible serve may only bind crucible-vcluster to a lab-<id> namespace's own vcluster-installer"; do
+  grep -q -- "$want" <<<"$ib" || { echo "crucible-lab-installer-binding: missing $want"; exit 1; }
+done
+[ "$(grep -c 'resources:' <<<"$ib")" = 1 ] || { echo "crucible-lab-installer-binding matches role bindings only"; exit 1; }
+named ValidatingAdmissionPolicyBinding crucible-lab-installer-binding | grep -q 'validationActions: \[Deny\]' || { echo "missing: the installer binding policy's binding"; exit 1; }
 guard=$(named ValidatingAdmissionPolicy crucible-lab-control-label)
 for want in 'operations: \[CREATE, UPDATE\], resources: \[pods, "pods/\*"\]' "request.namespace.startsWith('lab-')" \
   "'system:serviceaccount:default:crucible'" "'system:serviceaccount:kube-system:replicaset-controller'" "'system:kube-controller-manager'" \
@@ -203,7 +214,7 @@ if grep -q 'matchConditions' <<<"$guard" && grep -q 'crucible-api-only' <<<"$gua
 # still land only in lab-* namespaces, or Crucible could run a pod there as the installer and read the plan secrets.
 both=$(helm template t "$chart" $aws --set hostedClusterLabs.enabled=true --set toolboxImage=x@sha256:y --show-only templates/rbac.yaml)
 for want in "request.resource.resource != 'serviceaccounts' || (request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer')" \
-  "(request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer' &&"; do
+  "request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer' &&"; do
   grep -q -- "$want" <<<"$both" || { echo "aws and hosted labs: the installer's account and binding only in lab-* namespaces: missing $want"; exit 1; }
 done
 named ValidatingAdmissionPolicyBinding crucible-lab-control-label | grep -q 'validationActions: \[Deny\]' || { echo "missing: the label guard's binding"; exit 1; }

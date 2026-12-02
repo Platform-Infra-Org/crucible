@@ -60,7 +60,7 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 	for i, ch := range spec.Charts {
 		names[i] = ch.Name
 	}
-	o, err := newHostedObjects(inst.ID, h.Toolbox, api, strings.Join(names, " "), h.Kube.Privileged, ResourcesOf(lab))
+	o, err := newHostedObjects(inst.ID, h.Toolbox, api, strings.Join(names, " "), ResourcesOf(lab))
 	if err != nil {
 		return err
 	}
@@ -78,6 +78,7 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 	if err := create(
 		func() error { _, err := core.Namespaces().Create(ctx, o.Namespace, mo); return err },
 		func() error { _, err := core.ResourceQuotas(ns).Create(ctx, o.Quota, mo); return err },
+		func() error { _, err := core.ResourceQuotas(ns).Create(ctx, o.Reserved, mo); return err },
 		func() error { _, err := core.LimitRanges(ns).Create(ctx, o.Limits, mo); return err },
 		func() error { _, err := cs.NetworkingV1().NetworkPolicies(ns).Create(ctx, o.Network, mo); return err },
 		func() error {

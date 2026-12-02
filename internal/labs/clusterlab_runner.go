@@ -93,7 +93,8 @@ func (c ClusterLabRunner) runner(inst *Instance) (Runner, error) {
 var errNoHosted = apperr.Wrap(apperr.Invalid, "Crucible's cluster isn't offered on this server; pick a cluster from your kubeconfig")
 
 // Contexts lists Crucible's cluster first when it is offered, then the agent's contexts. An agent context named like
-// the reserved one is hidden, so a pick of crucible-hosted always means Crucible's cluster.
+// the reserved one is hidden, and none is ever marked hosted, so a pick of crucible-hosted always means Crucible's
+// cluster.
 func (c ClusterLabRunner) Contexts(userID int64) []ap.KubeContext {
 	var out []ap.KubeContext
 	if c.Hosted != nil {
@@ -101,6 +102,7 @@ func (c ClusterLabRunner) Contexts(userID int64) []ap.KubeContext {
 	}
 	for _, k := range c.Agent.Contexts(userID) {
 		if k.Name != HostedContext {
+			k.Hosted = false // only the server offers Crucible's cluster
 			out = append(out, k)
 		}
 	}

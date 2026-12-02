@@ -5,6 +5,7 @@ package labs
 import (
 	"context"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -176,6 +177,34 @@ sleep 10`)
 		}
 	})
 
+	// onHost is the host copy of the vCluster pod scratch/name (the syncer names it <name>-x-scratch-x-vc), or nil.
+	onHost := func(t *testing.T, name string) *corev1.Pod {
+		t.Helper()
+		pods, err := admin.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, p := range pods.Items {
+			if strings.HasPrefix(p.Name, name+"-x-scratch") {
+				return &pods.Items[i]
+			}
+		}
+		return nil
+	}
+	// neverOnHost: the vCluster pods named never reach the host, while scratch/probe (the control) is there.
+	neverOnHost := func(t *testing.T, names ...string) {
+		t.Helper()
+		time.Sleep(30 * time.Second) // the syncer retries; a refused pod stays refused
+		if onHost(t, "probe") == nil {
+			t.Fatal("the control pod scratch/probe has no host copy: the checks below would prove nothing")
+		}
+		for _, n := range names {
+			if p := onHost(t, n); p != nil {
+				t.Errorf("the vCluster pod %s reached the host as %s", n, p.Name)
+			}
+		}
+	}
+
 	t.Run("only Crucible marks a control pod", func(t *testing.T) {
 		_, err := admin.CoreV1().Pods(ns).Create(ctx, &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: "claim", Labels: map[string]string{controlLabel: "control"}},
@@ -183,15 +212,58 @@ sleep 10`)
 		}, dry)
 		refused(t, err, "only Crucible may mark a lab pod")
 		run(t, true, "kubectl -n scratch run claim --image=busybox:1.37 --restart=Never --labels=crucible.io/part=control -- sleep 3600")
-		time.Sleep(30 * time.Second)
-		pods, err := admin.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: controlLabel + "=control"})
-		if err != nil {
-			t.Fatal(err)
+		neverOnHost(t, "claim")
+	})
+
+	t.Run("Pod Security baseline and reserved priorities hold for vCluster pods", func(t *testing.T) {
+		baseline := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "hostnet"},
+			Spec: corev1.PodSpec{HostNetwork: true, Containers: []corev1.Container{{Name: "c", Image: "busybox:1.37"}}}}
+		_, err := admin.CoreV1().Pods(ns).Create(ctx, baseline, dry)
+		refused(t, err, `violates PodSecurity "baseline`)
+		for _, pc := range []string{"crucible-platform", "system-cluster-critical", "system-node-critical"} {
+			_, err = admin.CoreV1().Pods(ns).Create(ctx, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "prio"},
+				Spec: corev1.PodSpec{PriorityClassName: pc, Containers: []corev1.Container{{Name: "c", Image: "busybox:1.37"}}}}, dry)
+			refused(t, err, "exceeded quota: "+reservedQuotaName)
 		}
-		for _, p := range pods.Items {
-			vc := len(p.OwnerReferences) == 1 && p.OwnerReferences[0].Kind == "ReplicaSet" && strings.HasPrefix(p.OwnerReferences[0].Name, "vc-")
-			if p.Name != installerName && !vc {
-				t.Fatalf("a pod from inside the vCluster carries the control label on the host: %s", p.Name)
+		run(t, true, `kubectl apply -f - <<'EOF'
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata: { name: crucible-platform }
+value: 1000000
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: hostnet, namespace: scratch }
+spec:
+  hostNetwork: true
+  containers: [{ name: c, image: "busybox:1.37", command: [sleep, "3600"] }]
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: hostpath, namespace: scratch }
+spec:
+  containers: [{ name: c, image: "busybox:1.37", command: [sleep, "3600"], volumeMounts: [{ name: root, mountPath: /host }] }]
+  volumes: [{ name: root, hostPath: { path: / } }]
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: platform, namespace: scratch }
+spec:
+  priorityClassName: crucible-platform
+  containers: [{ name: c, image: "busybox:1.37", command: [sleep, "3600"] }]
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: critical, namespace: scratch }
+spec:
+  priorityClassName: system-cluster-critical
+  containers: [{ name: c, image: "busybox:1.37", command: [sleep, "3600"] }]
+EOF`)
+		neverOnHost(t, "hostnet", "hostpath")
+		// A priority the vCluster doesn't sync may reach the host without it; never with a reserved one.
+		for _, n := range []string{"platform", "critical"} {
+			if p := onHost(t, n); p != nil && slices.Contains([]string{"crucible-platform", "system-cluster-critical", "system-node-critical"}, p.Spec.PriorityClassName) {
+				t.Errorf("the vCluster pod %s runs on the host at priority %s", n, p.Spec.PriorityClassName)
 			}
 		}
 	})
@@ -204,7 +276,7 @@ sleep 10`)
 				Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: subject, Namespace: subjectNS}}}
 		}
 		_, err := rbac.RoleBindings(ns).Create(ctx, binding(installerName, "cluster-admin", installerName, ns), dry)
-		refused(t, err, "forbidden") // RBAC's escalation check: Crucible may bind crucible-vcluster only
+		refused(t, err, "is attempting to grant RBAC permissions not currently held") // RBAC's escalation check: Crucible may bind crucible-vcluster only
 		_, err = rbac.RoleBindings(ns).Create(ctx, binding(installerName, "crucible-vcluster", "default", ns), dry)
 		refused(t, err, "may only bind crucible-vcluster to a lab-<id> namespace's own vcluster-installer")
 		_, err = rbac.RoleBindings("crucible-estimates").Create(ctx, binding(installerName, "crucible-vcluster", installerName, "crucible-estimates"), dry)

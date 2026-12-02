@@ -70,8 +70,8 @@ func TestHostedProvisionOrderAndScripts(t *testing.T) {
 			order = append(order, a.GetResource().Resource+"/"+o.GetName())
 		}
 	}
-	want := []string{"namespaces/lab-" + testID, "resourcequotas/lab-quota", "limitranges/lab-limits",
-		"networkpolicies/lab-default-deny", "networkpolicies/lab-control-api", "serviceaccounts/vcluster-installer",
+	want := []string{"namespaces/lab-" + testID, "resourcequotas/lab-quota", "resourcequotas/" + reservedQuotaName,
+		"limitranges/lab-limits", "networkpolicies/lab-default-deny", "networkpolicies/lab-control-api", "serviceaccounts/vcluster-installer",
 		"rolebindings/vcluster-installer", "pods/vcluster-installer", "pods/lab"}
 	if !slices.Equal(order, want) {
 		t.Fatalf("create order:\n got %v\nwant %v", order, want)

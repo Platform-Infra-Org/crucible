@@ -100,6 +100,7 @@ spec:
             {{- end }}
             {{- if .Values.hostedClusterLabs.enabled }}
             {{- if or (not .Values.clusterLabs.enabled) (not .Values.toolboxImage) }}{{ fail "hostedClusterLabs.enabled needs clusterLabs.enabled and toolboxImage: each lab's vCluster and toolbox run in Crucible's cluster" }}{{ end }}
+            {{- if lt (.Values.hostedClusterLabs.maxLabs | int) 1 }}{{ fail "hostedClusterLabs.maxLabs must be at least 1 (switch hosted cluster labs off with hostedClusterLabs.enabled=false)" }}{{ end }}
             - { name: CRUCIBLE_HOSTED_CLUSTER_LABS, value: "1" }
             - { name: CRUCIBLE_HOSTED_CLUSTER_MAX_LABS, value: {{ .Values.hostedClusterLabs.maxLabs | int | quote }} }
             - { name: CRUCIBLE_HOSTED_CLUSTER_MAX_LAB, value: {{ include "crucible.sizes" .Values.hostedClusterLabs.maxLab | quote }} }

@@ -54,6 +54,18 @@ func TestClusterLabContextsPutCrucibleFirst(t *testing.T) {
 	}
 }
 
+// An agent can't pass one of its own contexts off as Crucible's cluster.
+func TestClusterLabAgentContextsAreNeverHosted(t *testing.T) {
+	agent, _ := agentFake(true, ap.KubeContext{Name: "kind-dev", Hosted: true})
+	for _, c := range []ClusterLabRunner{{Agent: agent}, {Agent: agent, Hosted: &HostedClusterRunner{}}} {
+		for _, k := range c.Contexts(1) {
+			if k.Hosted != (k.Name == HostedContext) {
+				t.Fatalf("an agent context claims to be hosted: %+v", k)
+			}
+		}
+	}
+}
+
 func TestClusterLabAvailableWithoutAnAgent(t *testing.T) {
 	agent, _ := agentFake(false)
 	if err := (ClusterLabRunner{Agent: agent, Hosted: &HostedClusterRunner{}}).Available(&Instance{UserID: 1}); err != nil {

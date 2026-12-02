@@ -138,7 +138,7 @@ func TestProvisionCreatesAWSObjectsBeforeThePod(t *testing.T) {
 			order = append(order, a.GetResource().Resource)
 		}
 	}
-	if !slices.Equal(order, []string{"namespaces", "resourcequotas", "limitranges", "networkpolicies", "secrets", "persistentvolumeclaims", "pods"}) {
+	if !slices.Equal(order, []string{"namespaces", "resourcequotas", "resourcequotas", "limitranges", "networkpolicies", "secrets", "persistentvolumeclaims", "pods"}) {
 		t.Fatalf("the secret the pod mounts exists first, behind the policies: %v", order)
 	}
 	pod, _ := cs.CoreV1().Pods(labNamespace(testID)).Get(ctx, labPod, metav1.GetOptions{})

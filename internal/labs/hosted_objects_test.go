@@ -11,9 +11,9 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
-func hostedFixture(t *testing.T, privileged bool) hostedObjects {
+func hostedFixture(t *testing.T) hostedObjects {
 	t.Helper()
-	o, err := newHostedObjects("0123456789ab", "toolbox:1", netip.MustParseAddrPort("10.1.2.3:6443"), "web db", privileged, DefaultResources())
+	o, err := newHostedObjects("0123456789ab", "toolbox:1", netip.MustParseAddrPort("10.1.2.3:6443"), "web db", DefaultResources())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func hostedFixture(t *testing.T, privileged bool) hostedObjects {
 }
 
 func TestHostedQuotaAndLimits(t *testing.T) {
-	o := hostedFixture(t, false)
+	o := hostedFixture(t)
 	want := map[corev1.ResourceName]string{"pods": "40", "services": "30", "services.loadbalancers": "0", "services.nodeports": "0",
 		"persistentvolumeclaims": "5", "requests.storage": "10Gi", "requests.cpu": "1500m", "requests.memory": "3Gi",
 		"limits.cpu": "8", "limits.memory": "8Gi", "limits.ephemeral-storage": "20Gi"}
@@ -50,7 +50,7 @@ func TestHostedQuotaAndLimits(t *testing.T) {
 }
 
 func TestHostedNetworkPolicies(t *testing.T) {
-	o := hostedFixture(t, false)
+	o := hostedFixture(t)
 	n := o.Network
 	if len(n.Spec.PodSelector.MatchLabels) != 0 || len(n.Spec.Ingress) != 1 || len(n.Spec.Ingress[0].From) != 1 ||
 		n.Spec.Ingress[0].From[0].PodSelector == nil || len(n.Spec.Ingress[0].From[0].PodSelector.MatchLabels) != 0 {
@@ -83,13 +83,10 @@ func TestHostedNetworkPolicies(t *testing.T) {
 }
 
 func TestHostedNamespaceAndInstaller(t *testing.T) {
-	o := hostedFixture(t, false)
+	o := hostedFixture(t)
 	if o.Namespace.Name != "lab-0123456789ab" || o.Namespace.Labels[labLabel] != "0123456789ab" ||
 		o.Namespace.Labels["pod-security.kubernetes.io/enforce"] != "baseline" {
 		t.Errorf("namespace = %+v", o.Namespace.ObjectMeta)
-	}
-	if _, ok := hostedFixture(t, true).Namespace.Labels["pod-security.kubernetes.io/enforce"]; ok {
-		t.Error("a privileged cluster must not enforce pod security")
 	}
 	b := o.InstallerBinding
 	if b.Name != "vcluster-installer" || b.RoleRef.Kind != "ClusterRole" || b.RoleRef.Name != "crucible-vcluster" ||
@@ -115,7 +112,7 @@ func TestHostedNamespaceAndInstaller(t *testing.T) {
 }
 
 func TestHostedToolbox(t *testing.T) {
-	p := hostedFixture(t, false).Toolbox
+	p := hostedFixture(t).Toolbox
 	if p.Name != "lab" || p.Namespace != "lab-0123456789ab" || p.Labels[controlLabel] != "" || *p.Spec.AutomountServiceAccountToken ||
 		*p.Spec.EnableServiceLinks || !reflect.DeepEqual(p.Spec.InitContainers, []corev1.Container{imdsGuardContainer()}) {
 		t.Errorf("toolbox pod = %+v", p.ObjectMeta)
@@ -153,16 +150,16 @@ func TestHostedToolbox(t *testing.T) {
 
 func TestHostedObjectsRejectBadInput(t *testing.T) {
 	api := netip.MustParseAddrPort("10.1.2.3:6443")
-	if _, err := newHostedObjects("../x", "t", api, "", false, DefaultResources()); err == nil {
+	if _, err := newHostedObjects("../x", "t", api, "", DefaultResources()); err == nil {
 		t.Error("bad id accepted")
 	}
-	if _, err := newHostedObjects("0123456789ab", "t", netip.AddrPort{}, "", false, DefaultResources()); err == nil {
+	if _, err := newHostedObjects("0123456789ab", "t", netip.AddrPort{}, "", DefaultResources()); err == nil {
 		t.Error("zero api accepted")
 	}
-	if _, err := newHostedObjects("0123456789ab", "t", netip.MustParseAddrPort("0.0.0.0:6443"), "", false, DefaultResources()); err == nil {
+	if _, err := newHostedObjects("0123456789ab", "t", netip.MustParseAddrPort("0.0.0.0:6443"), "", DefaultResources()); err == nil {
 		t.Error("unspecified api accepted")
 	}
-	if _, err := newHostedObjects("0123456789ab", "t", netip.MustParseAddrPort("10.1.2.3:0"), "", false, DefaultResources()); err == nil {
+	if _, err := newHostedObjects("0123456789ab", "t", netip.MustParseAddrPort("10.1.2.3:0"), "", DefaultResources()); err == nil {
 		t.Error("port 0 accepted")
 	}
 }
@@ -174,7 +171,7 @@ func TestHostedQuotaFollowsLabSize(t *testing.T) {
 	if def := DefaultResources(); res.CPU.Cmp(def.CPU) != 0 || res.Storage.Cmp(def.Storage) != 0 || res.CPULimit.Cmp(def.CPULimit) != 0 {
 		t.Fatalf("unset fields keep defaults: %+v", res)
 	}
-	o, err := newHostedObjects("0123456789ab", "toolbox:1", netip.MustParseAddrPort("10.1.2.3:6443"), "web", false, res)
+	o, err := newHostedObjects("0123456789ab", "toolbox:1", netip.MustParseAddrPort("10.1.2.3:6443"), "web", res)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,5 +190,24 @@ func TestResourcesOfNoBlockIsDefault(t *testing.T) {
 	got, want := ResourcesOf(&content.Lab{Cluster: &content.ClusterLab{}}), DefaultResources()
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+// No lab pod may take Crucible's own priority or a system one: a quota of zero pods at those priorities in every lab
+// namespace, hosted or not.
+func TestLabNamespacesReservePlatformPriorities(t *testing.T) {
+	for name, q := range map[string]*corev1.ResourceQuota{
+		"hosted":    hostedFixture(t).Reserved,
+		"workspace": clusterObjects(testID, "compose.yaml", false).Reserved,
+	} {
+		if q == nil || q.Namespace == "" || len(q.Spec.Hard) != 1 || q.Spec.Hard.Pods().String() != "0" || q.Spec.ScopeSelector == nil ||
+			len(q.Spec.ScopeSelector.MatchExpressions) != 1 {
+			t.Fatalf("%s: %+v", name, q)
+		}
+		e := q.Spec.ScopeSelector.MatchExpressions[0]
+		if e.ScopeName != corev1.ResourceQuotaScopePriorityClass || e.Operator != corev1.ScopeSelectorOpIn ||
+			!reflect.DeepEqual(e.Values, []string{"crucible-platform", "system-cluster-critical", "system-node-critical"}) {
+			t.Errorf("%s: %+v", name, e)
+		}
 	}
 }

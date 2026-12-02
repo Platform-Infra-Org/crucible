@@ -78,6 +78,10 @@ func (c *ClusterRunner) provision(ctx context.Context, inst *Instance, bundle []
 			_, err := core.ResourceQuotas(ns).Create(ctx, o.Quota, metav1.CreateOptions{})
 			return err
 		},
+		func() error {
+			_, err := core.ResourceQuotas(ns).Create(ctx, o.Reserved, metav1.CreateOptions{})
+			return err
+		},
 		func() error { _, err := core.LimitRanges(ns).Create(ctx, o.Limits, metav1.CreateOptions{}); return err },
 		func() error {
 			_, err := c.Client.NetworkingV1().NetworkPolicies(ns).Create(ctx, o.Network, metav1.CreateOptions{})

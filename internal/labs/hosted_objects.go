@@ -23,7 +23,7 @@ const (
 
 type hostedObjects struct {
 	Namespace           *corev1.Namespace
-	Quota               *corev1.ResourceQuota
+	Quota, Reserved     *corev1.ResourceQuota
 	Limits              *corev1.LimitRange
 	Network, ControlAPI *networkingv1.NetworkPolicy
 	InstallerSA         *corev1.ServiceAccount
@@ -33,7 +33,8 @@ type hostedObjects struct {
 
 // newHostedObjects builds everything a hosted cluster lab runs in on Crucible's own cluster (spec §1, "What runs in
 // lab-<id>"). api is the host API endpoint the control pods may reach; releases is the space-joined chart names.
-func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases string, privileged bool, res Resources) (hostedObjects, error) {
+// Pod Security "baseline" is enforced even on a dev cluster that runs workspace labs privileged: nothing hosted needs it.
+func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases string, res Resources) (hostedObjects, error) {
 	if !validLabID(id) {
 		return hostedObjects{}, fmt.Errorf("invalid lab id %q", id)
 	}
@@ -44,10 +45,7 @@ func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases stri
 	meta := func(name string) metav1.ObjectMeta {
 		return metav1.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{labLabel: id}}
 	}
-	nsLabels := map[string]string{labLabel: id}
-	if !privileged {
-		nsLabels["pod-security.kubernetes.io/enforce"] = "baseline"
-	}
+	nsLabels := map[string]string{labLabel: id, "pod-security.kubernetes.io/enforce": "baseline"}
 	q := func(s string) resource.Quantity { return resource.MustParse(s) }
 	tcp := ptr.To(corev1.ProtocolTCP)
 	nonRoot := func() *corev1.SecurityContext {
@@ -107,6 +105,7 @@ func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases stri
 			corev1.ResourceRequestsCPU: res.CPU, corev1.ResourceRequestsMemory: res.Memory,
 			corev1.ResourceLimitsCPU: res.CPULimit, corev1.ResourceLimitsMemory: res.MemoryLimit, corev1.ResourceLimitsEphemeralStorage: q("20Gi"),
 		}}},
+		Reserved: reservedPriorities(ns, id),
 		Limits: &corev1.LimitRange{ObjectMeta: meta("lab-limits"), Spec: corev1.LimitRangeSpec{Limits: []corev1.LimitRangeItem{{
 			Type:           corev1.LimitTypeContainer,
 			Default:        corev1.ResourceList{corev1.ResourceCPU: q("500m"), corev1.ResourceMemory: q("512Mi")},

@@ -69,6 +69,7 @@ func imdsGuardContainer() corev1.Container {
 type labObjects struct {
 	Namespace *corev1.Namespace
 	Quota     *corev1.ResourceQuota
+	Reserved  *corev1.ResourceQuota
 	Limits    *corev1.LimitRange
 	Network   *networkingv1.NetworkPolicy
 	Pod       *corev1.Pod
@@ -131,6 +132,7 @@ func clusterObjects(id, compose string, privileged bool) labObjects {
 			corev1.ResourceLimitsMemory:           labLimits[corev1.ResourceMemory],
 			corev1.ResourceLimitsEphemeralStorage: labLimits[corev1.ResourceEphemeralStorage],
 		}}},
+		Reserved: reservedPriorities(ns, id),
 		Limits: &corev1.LimitRange{ObjectMeta: meta("lab-limits"), Spec: corev1.LimitRangeSpec{Limits: []corev1.LimitRangeItem{{
 			Type:           corev1.LimitTypeContainer,
 			Max:            corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("4Gi")},
@@ -143,6 +145,23 @@ func clusterObjects(id, compose string, privileged bool) labObjects {
 			Egress:      []networkingv1.NetworkPolicyEgressRule{dnsEgress(), internet},
 		}},
 		Pod: pod,
+	}
+}
+
+const reservedQuotaName = "lab-reserved-priorities"
+
+// reservedPriorities keeps every pod in a lab namespace off Crucible's own priority class and the system ones: a pod
+// there would push Crucible or k3s off a full node. A quota of zero pods at those priorities refuses it.
+func reservedPriorities(ns, id string) *corev1.ResourceQuota {
+	return &corev1.ResourceQuota{
+		ObjectMeta: metav1.ObjectMeta{Name: reservedQuotaName, Namespace: ns, Labels: map[string]string{labLabel: id}},
+		Spec: corev1.ResourceQuotaSpec{
+			Hard: corev1.ResourceList{corev1.ResourcePods: resource.MustParse("0")},
+			ScopeSelector: &corev1.ScopeSelector{MatchExpressions: []corev1.ScopedResourceSelectorRequirement{{
+				ScopeName: corev1.ResourceQuotaScopePriorityClass, Operator: corev1.ScopeSelectorOpIn,
+				Values: []string{"crucible-platform", "system-cluster-critical", "system-node-critical"},
+			}}},
+		},
 	}
 }
 

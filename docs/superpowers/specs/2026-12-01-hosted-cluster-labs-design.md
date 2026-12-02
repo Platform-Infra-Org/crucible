@@ -33,7 +33,7 @@ it ends.
 | Cluster-wide consent | Not asked for the hosted choice: cluster-wide objects live in the vCluster and go with it. Still asked for a trainee's own cluster. |
 | Self-reported | Hosted labs are not self-reported: checks run on the server. |
 | Cost | $0, like agent cluster labs: the node is a fixed cost. Capacity is bounded by per-lab quotas; a full node fails the start with the existing "no room" error. A price per hour comes with autoscaled nodes (out of scope). |
-| Cluster capacity | Hosted labs can never starve Crucible or each other: (1) each lab is held by its quota and limit range; (2) at most `hostedClusterLabs.maxLabs` hosted labs (default 3) run at once, counted by the server under a lock at start, and a start past it is refused with a plain message; (3) Crucible's own pods (API, Postgres, backup) get PriorityClass `crucible-platform` (value 1000000) and stay Guaranteed QoS, so a lab pod can never keep them from scheduling and is evicted first under pressure. Owner's request, 2026-12-02. |
+| Cluster capacity | Hosted labs can never starve Crucible or each other: (1) each lab is held by its quota and limit range; (2) at most `hostedClusterLabs.maxLabs` hosted labs (default 3) run at once, counted by the server under a lock at start, and a start past it is refused with a plain message; (3) Crucible's own pods (API, Postgres, backup) get PriorityClass `crucible-platform` (value 1000000) and stay Guaranteed QoS, so a lab pod can never keep them from scheduling and is evicted first under pressure; no lab pod may take that class or a system one (quota `lab-reserved-priorities`, §1). Owner's request, 2026-12-02. |
 | Lifecycle | TTL, idle timeout, schedules and the kill switch apply as for every lab. Hosted labs do not sleep with the platform (only aws labs do). |
 | Turning it on | Off by default. Helm value `hostedClusterLabs.enabled` (sets `CRUCIBLE_HOSTED_CLUSTER_LABS=1`, the RBAC, the admission rules and the ClusterRole); on AWS, `hosted_cluster_labs = true` in `crucible.tfvars`, then `crucible aws up`. Needs `toolboxImage` and the lab cluster (`CRUCIBLE_LAB_CLUSTER=1`). |
 | Argo CD UI | Out of scope here. The CLI works (`argocd login --core` or `--port-forward` in the toolbox). A browser route through `crucible aws connect` is a later spec. |
@@ -43,12 +43,16 @@ it ends.
 
 Created by Crucible, in this order (the first four exactly as today's lab namespaces, with hosted values):
 
-1. **Namespace** `lab-<id>`, label `crucible.io/lab=<id>`, Pod Security `enforce: baseline` (none on a privileged
-   dev cluster, as today).
+1. **Namespace** `lab-<id>`, label `crucible.io/lab=<id>`, Pod Security `enforce: baseline`, always (also on a dev
+   cluster that runs workspace labs privileged: nothing hosted needs privilege, so `hostNetwork`, `hostPath` and
+   privileged pods synced out of the vCluster are refused).
 2. **ResourceQuota** `lab-quota`: `pods: 40`, `services: 30`, `services.loadbalancers: 0`, `services.nodeports: 0`,
    `persistentvolumeclaims: 5`, `requests.storage: 10Gi`, `requests.cpu: 1500m`, `requests.memory: 3Gi`,
    `limits.cpu: "8"`, `limits.memory: 8Gi`, `limits.ephemeral-storage: 20Gi`. The two zeroes are a security rule:
    k3s's servicelb would publish a `LoadBalancer` on the node, and a `NodePort` opens a port on it.
+   A second **ResourceQuota** `lab-reserved-priorities` holds `pods: 0` for the priority classes `crucible-platform`,
+   `system-cluster-critical` and `system-node-critical` (a `PriorityClass` scope selector), so no lab pod can take
+   Crucible's or the system's priority. Every `lab-*` namespace Crucible creates has it, AWS lab workspaces included.
 3. **LimitRange** `lab-limits` (container): default limit `cpu 500m, memory 512Mi`, default request `cpu 50m,
    memory 64Mi`, max `cpu 2, memory 2Gi`.
 4. **NetworkPolicy** `lab-default-deny` (all pods): ingress only from pods in this namespace; egress to pods in this

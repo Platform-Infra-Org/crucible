@@ -114,7 +114,7 @@ func TestProvisionCreatesIsolatedLab(t *testing.T) {
 			order = append(order, a.GetResource().Resource)
 		}
 	}
-	if !slices.Equal(order, []string{"namespaces", "resourcequotas", "limitranges", "networkpolicies", "pods"}) {
+	if !slices.Equal(order, []string{"namespaces", "resourcequotas", "resourcequotas", "limitranges", "networkpolicies", "pods"}) {
 		t.Fatalf("the policy and quota must exist before the pod: %v", order)
 	}
 	if len(fe.calls) != 2 {

@@ -2,6 +2,9 @@ import type { CapacityView, KubeContext } from '../types'
 
 const KEY = 'crucible.kubeContext'
 
+/** The context name that means Crucible's own cluster (labs.HostedContext). */
+export const HOSTED_CONTEXT = 'crucible-hosted'
+
 // rememberContext keeps the last cluster picked, in this browser only (a convenience; the agent's list is the truth).
 export function rememberContext(name: string) {
   try { localStorage.setItem(KEY, name) } catch { /* private window */ }

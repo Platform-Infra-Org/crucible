@@ -139,7 +139,8 @@ func TestClusterLabDispatchesOnContext(t *testing.T) {
 	}
 }
 
-// Hosted labs switched off after rows exist: the namespace still goes; with no lab cluster at all, a clear error.
+// Hosted labs switched off after rows exist: the namespace still goes; with no lab cluster at all, a clear error. A
+// lab approved or running then is told to move to a cluster of its trainee's own.
 func TestClusterLabDestroyHostedWhenSwitchedOff(t *testing.T) {
 	ctx := context.Background()
 	cs := hostedCluster(installerSucceeded)
@@ -153,6 +154,14 @@ func TestClusterLabDestroyHostedWhenSwitchedOff(t *testing.T) {
 	}
 	if err := (ClusterLabRunner{Agent: agent}).Destroy(ctx, inst); !errors.Is(err, apperr.Unavailable) {
 		t.Fatalf("destroy with neither: %v", err)
+	}
+	const gone = "Crucible's cluster isn't available on this server any more. End this lab and start it on a cluster of your own."
+	off := ClusterLabRunner{Agent: agent, Kube: testRunner(cs, &fakeExec{})}
+	if err := off.ProvisionLab(ctx, inst, hostedLab()); !errors.Is(err, apperr.Unavailable) || !strings.HasPrefix(err.Error(), gone) {
+		t.Fatalf("an approved hosted lab: %v", err)
+	}
+	if _, err := off.RunScript(ctx, inst, ScriptSpec{Service: content.ToolboxService}); !errors.Is(err, apperr.Unavailable) || !strings.HasPrefix(err.Error(), gone) {
+		t.Fatalf("a running hosted lab: %v", err)
 	}
 	if len(*calls) != 0 {
 		t.Fatalf("the agent was called: %v", *calls)

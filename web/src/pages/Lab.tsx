@@ -12,7 +12,7 @@ import { advanceFocus } from '../lib/advanceFocus'
 import { ResourcesPanel } from '../components/ResourcesPanel'
 import { ClusterPick } from '../components/ClusterPick'
 import { ReleaseHealth } from '../components/ReleaseHealth'
-import { clusterReady, hostedGate, keepAsking, keepPick, rememberContext, rememberedContext, showSize } from '../lib/cluster'
+import { HOSTED_CONTEXT, clusterReady, hostedGate, keepAsking, keepPick, rememberContext, rememberedContext, showSize } from '../lib/cluster'
 import { Embers } from '../components/Embers'
 import { FeedbackBox } from '../components/Feedback'
 import { ErrorBox } from '../components/ErrorBox'
@@ -36,8 +36,11 @@ const endMessages: Record<string, string> = {
   workspace_full: 'Your workspace grew past 20 GiB, so the lab was put out.',
 }
 
-function endMessage(lab: LabView): string {
+export function endMessage(lab: LabView): string {
   if (lab.end_reason === 'idle') return `Your lab was closed after ${Math.round(lab.idle_timeout_s / 60)} minutes of inactivity.`
+  if (lab.end_reason === 'bedtime' && lab.cluster_context === HOSTED_CONTEXT) {
+    return "Crucible's cluster stops for the night, which ends the labs on it. Start it again in the morning."
+  }
   return endMessages[lab.end_reason ?? ''] ?? 'This lab has ended.'
 }
 

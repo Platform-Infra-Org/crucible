@@ -97,6 +97,9 @@ In the morning, open the lab and press **Wake it**. The lab's time keeps running
 out of time overnight is over; when its training allows more time, **Extend** works on a sleeping lab too. While it wakes, the lab page shows what went wrong if a wake fails, and **End lab** ends it; a wake that
 could not finish goes back to sleep within about 20 minutes, and then **Wake it** tries again. While Crucible is going to sleep, no new labs start; they start again in the morning.
 
+A lab on Crucible's cluster can't sleep: the virtual cluster goes when Crucible stops for the night, so the lab ends
+then, with everything in it. Start it again in the morning.
+
 ## The Labs page
 
 **Labs** in the top bar lists every lab you have started, with its state in words (*Waiting for approval*, *Starting*, *Running*, *Ending*, *Ended*, *Failed to start*, *Rejected*, *Request expired*, *Asleep*, *Waking*), when it started and, while it runs, when it

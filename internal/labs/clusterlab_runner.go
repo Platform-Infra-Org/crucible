@@ -26,7 +26,7 @@ type ClusterLabRunner struct {
 	CrucibleNamespace string
 }
 
-// DefaultMaxHosted: about 3 GiB of requests per lab fits three beside Crucible on the default 16 GiB node.
+// DefaultMaxHosted: three default labs (750m each) fit beside k3s and Crucible on the default 4 vCPU node.
 const DefaultMaxHosted = 3
 
 func (c ClusterLabRunner) maxHosted() int {
@@ -85,12 +85,17 @@ func (c ClusterLabRunner) runner(inst *Instance) (Runner, error) {
 		return c.Agent, nil
 	}
 	if c.Hosted == nil {
-		return nil, errNoHosted
+		return nil, errHostedGone
 	}
 	return c.Hosted, nil
 }
 
-var errNoHosted = apperr.Wrap(apperr.Invalid, "Crucible's cluster isn't offered on this server; pick a cluster from your kubeconfig")
+// errNoHosted: a pick of Crucible's cluster on a server that doesn't offer it. errHostedGone: a hosted lab approved or
+// running when the server stopped offering it.
+var (
+	errNoHosted   = apperr.Wrap(apperr.Invalid, "Crucible's cluster isn't offered on this server; pick a cluster from your kubeconfig")
+	errHostedGone = apperr.Wrap(apperr.Unavailable, "Crucible's cluster isn't available on this server any more. End this lab and start it on a cluster of your own.")
+)
 
 // Contexts lists Crucible's cluster first when it is offered, then the agent's contexts. An agent context named like
 // the reserved one is hidden, and none is ever marked hosted, so a pick of crucible-hosted always means Crucible's
@@ -136,7 +141,7 @@ func (c ClusterLabRunner) ProvisionLab(ctx context.Context, inst *Instance, lab 
 		return c.Agent.ProvisionLab(ctx, inst, lab)
 	}
 	if c.Hosted == nil {
-		return errNoHosted
+		return errHostedGone
 	}
 	// checked at start too; again here, as an approved lab's room may have gone while it waited
 	// ponytail: two labs starting at the same moment can both pass; the cap on hosted labs is the hard stop

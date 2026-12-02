@@ -434,3 +434,43 @@ func TestABedtimeOutlivingItsNodeEnds(t *testing.T) {
 		}
 	}
 }
+
+// The node stops at bedtime, and a vCluster can't survive that: hosted labs end (reason bedtime) once every aws lab
+// sleeps, and the bedtime is asleep only when they are gone. Labs on the trainee's own cluster run on.
+func TestBedtimeEndsHostedLabs(t *testing.T) {
+	ctx := context.Background()
+	f := hostedFx(t)
+	run, _ := f.withAWS(t)
+	hold := make(chan struct{})
+	run.provision = func() { <-hold }
+	awsID := f.approvedAWS(t)
+	f.waitState(t, f.u, awsID, Provisioning)
+	ready := f.hostedRow(t, f.leader, "03-cluster-heat", Ready)
+	own := &Instance{ID: newLabID(), UserID: f.other.ID, Team: "forge", Training: "forge-101", Module: "03-cluster-heat", SHA: "abc",
+		Runtime: "cluster", State: Ready, CreatedAt: f.clk.Now(), LastActivityAt: f.clk.Now(), TTL: time.Hour, IdleTimeout: time.Hour,
+		Tier: "auto", ClusterContext: "kind-dev"}
+	if err := f.s.insert(ctx, own); err != nil {
+		t.Fatal(err)
+	}
+	f.bedtime(t)
+	f.s.Sweep(ctx)
+	if got, _ := f.s.Get(ctx, f.leader, ready.ID); got.State != Ready {
+		t.Fatalf("a hosted lab runs on while an aws lab may still start (the bedtime may yet be cancelled): %s", got.State)
+	}
+	close(hold)
+	f.waitState(t, f.u, awsID, Ready)
+	f.s.Sweep(ctx) // puts the aws lab to sleep
+	f.waitState(t, f.u, awsID, Asleep)
+	f.s.Sweep(ctx) // every aws lab sleeps: hosted labs end
+	got := f.waitState(t, f.leader, ready.ID, Destroyed)
+	if got.EndReason != "bedtime" {
+		t.Fatalf("end reason: %q", got.EndReason)
+	}
+	if got, _ := f.s.Get(ctx, f.other, own.ID); got.State != Ready {
+		t.Fatalf("a lab on the trainee's own cluster runs on: %s", got.State)
+	}
+	f.s.Sweep(ctx)
+	if p := f.phase(t); p != "asleep" {
+		t.Fatalf("phase %q once the hosted labs are gone", p)
+	}
+}

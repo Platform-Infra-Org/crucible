@@ -226,6 +226,12 @@ variable "toolbox_image" {
   }
 }
 
+variable "hosted_cluster_labs" {
+  type        = bool
+  default     = false
+  description = "Cluster labs on Crucible's own cluster: a vCluster per lab on the node, for trainees without a laptop agent. Needs the toolbox image (the release's, or toolbox_image) and the node's firewall to allow the hosts in docs/runbooks/aws.md."
+}
+
 # Email (optional). Without smtp_addr Crucible sends no email; Slack/Teams webhooks still work.
 variable "smtp_addr" {
   type        = string

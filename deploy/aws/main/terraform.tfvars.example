@@ -11,6 +11,7 @@ ghcr_pull_token    = "ghp_…"   # required: a classic GitHub PAT with read:pack
 # route53_zone_id  = "Z0123456789"   # optional: manage the A record
 
 # toolbox_image    = "ghcr.io/you/crucible-toolbox@sha256:<64 hex>"   # only to override the release's pinned toolbox; by digest, never a tag
+# hosted_cluster_labs = true       # cluster labs on Crucible's own cluster (a vCluster per lab); the firewall must allow the hosts in docs/runbooks/aws.md
 # smtp_addr        = "email-smtp.eu-west-1.amazonaws.com:587"   # email (optional): host:port; empty = no email
 # smtp_from        = "Crucible <crucible@example.com>"
 # smtp_username    = "AKIA..."

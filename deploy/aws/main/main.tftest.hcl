@@ -289,6 +289,26 @@ run "toolbox_image_reaches_helm" {
   }
 }
 
+run "hosted_cluster_labs_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = false }
+    error_message = "cluster labs on Crucible's cluster stay off unless hosted_cluster_labs is set"
+  }
+}
+
+run "hosted_cluster_labs_reach_helm" {
+  command = plan
+  variables {
+    hosted_cluster_labs = true
+  }
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = true }
+    error_message = "hosted_cluster_labs must reach the helm values deploy.sh passes (hostedClusterLabs.enabled)"
+  }
+}
+
 run "toolbox_image_must_be_pinned_by_digest" {
   command = plan
   variables {

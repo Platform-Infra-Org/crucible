@@ -139,8 +139,12 @@ kubectl -n scratch wait --for=condition=Ready pod/probe --timeout=180s`)
 			}, dry)
 			refused(t, err, "exceeded quota")
 		}
-		run(t, true, "kubectl -n scratch create service loadbalancer lb --tcp=80\nkubectl -n scratch create service nodeport np --tcp=80")
-		time.Sleep(30 * time.Second) // the syncer's tries
+		// The vCluster creates a service's host copy before it answers, so the trainee sees the host quota's refusal.
+		for _, typ := range []string{"loadbalancer", "nodeport"} {
+			if out := run(t, false, "kubectl -n scratch create service "+typ+" s-"+typ+" --tcp=80"); !strings.Contains(out, "exceeded quota: lab-quota") {
+				t.Fatalf("a %s service must be refused by the host quota: %s", typ, out)
+			}
+		}
 		svcs, err := admin.CoreV1().Services(ns).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			t.Fatal(err)

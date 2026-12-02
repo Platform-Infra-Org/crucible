@@ -33,6 +33,8 @@ clusterLabs:
   enabled: true            # Crucible's own cluster (CRUCIBLE_LAB_CLUSTER): aws lab workspaces. Cluster labs run on trainees' clusters; nodes need the sysbox-runc RuntimeClass (docs/runbooks/aws.md)
   unsafePrivileged: false  # dev clusters without sysbox only (kind): privileged lab pods. Never in production
   iUnderstandPrivilegedLabsAreUnsafe: false  # must also be true to render unsafePrivileged
+hostedClusterLabs:
+  enabled: false           # cluster labs on Crucible's own cluster, a vCluster per lab in lab-<id>; needs clusterLabs.enabled and toolboxImage (docs/runbooks/aws.md)
 awsLabs:
   enabled: false            # runtime: aws labs; needs clusterLabs.enabled and the deploy/aws/labs stack (docs/runbooks/aws.md)
   dryRun: false             # CRUCIBLE_AWS_LABS=dryrun: no AWS, a fake lab account, role ARNs not needed. Development only

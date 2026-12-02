@@ -152,6 +152,59 @@ grep -q "namespaceObject.metadata.name.startsWith('lab-') || namespaceObject.met
 if grep -qE "crucible-estimates|kind: Role$|kind: Namespace$" <<<"$rbac"; then echo "estimates RBAC only with aws labs"; exit 1; fi
 if helm template t "$chart" $aws --set clusterLabs.enabled=false >/dev/null 2>&1; then echo "aws labs need cluster labs"; exit 1; fi
 if helm template t "$chart" $base --set awsLabs.enabled=true >/dev/null 2>&1; then echo "aws labs need the lab account's role ARNs"; exit 1; fi
+# Hosted cluster labs: a vCluster per lab in lab-<id> on Crucible's cluster. Off by default; when on, Crucible may create
+# only the installer's account and its binding to crucible-vcluster, and only Crucible marks a pod as the control plane.
+if grep -qE 'CRUCIBLE_HOSTED_CLUSTER_LABS|crucible-vcluster|crucible-lab-control-label|serviceaccounts|endpoints' <<<"$out"; then
+  echo "hosted cluster labs must be opt-in"; exit 1
+fi
+hosted="$base --set hostedClusterLabs.enabled=true --set toolboxImage=x@sha256:y"
+hout=$(helm template t "$chart" $hosted)
+grep -q 'name: CRUCIBLE_HOSTED_CLUSTER_LABS, value: "1"' <<<"$hout" || { echo "missing: CRUCIBLE_HOSTED_CLUSTER_LABS"; exit 1; }
+hrbac=$(helm template t "$chart" $hosted --show-only templates/rbac.yaml)
+named() { awk -v k="kind: $1\n" -v n="[{ ]name: $2[ ,}\n]" 'BEGIN{RS="\n---\n"} index($0, k) && $0 ~ n' <<<"$hrbac"; }   # one rendered object
+vc=$(named ClusterRole crucible-vcluster)
+for want in 'resources: \[configmaps, secrets, services, pods, pods/attach, pods/portforward, pods/exec, persistentvolumeclaims\]' \
+  'resources: \[pods/status, pods/ephemeralcontainers\]' 'resources: \[statefulsets, replicasets, deployments\]' \
+  'resources: \[endpointslices\]' 'resources: \[leases\]' 'resources: \[volumesnapshots\]' \
+  'resources: \[serviceaccounts\]' 'resources: \[roles, rolebindings\]'; do
+  grep -q -- "$want" <<<"$vc" || { echo "crucible-vcluster: missing $want"; exit 1; }
+done
+grep -A2 'resources: \[deployments\]' <<<"$vc" | grep -q 'verbs: \[create, delete\]' || { echo "crucible-vcluster: helm creates and deletes the vCluster's Deployment"; exit 1; }
+if grep -qE '"\*"|- \*$|\[\*\]|escalate|impersonate|\bbind\b|clusterroles|namespaces|nodes' <<<"$vc"; then echo "crucible-vcluster: no wildcards, no escalation, nothing cluster-scoped"; exit 1; fi
+cl=$(named ClusterRole crucible-labs)
+grep -A1 'resources: \[serviceaccounts\]' <<<"$cl" | grep -q 'verbs: \[create\]' || { echo "crucible-labs: serviceaccounts create only"; exit 1; }
+grep -A1 'resources: \[rolebindings\]' <<<"$cl" | grep -q 'verbs: \[create\]' || { echo "crucible-labs: rolebindings create only"; exit 1; }
+grep -A2 'resources: \[clusterroles\]' <<<"$cl" | grep -q 'verbs: \[bind\]' || { echo "crucible-labs: clusterroles bind"; exit 1; }
+grep -A2 'resources: \[clusterroles\]' <<<"$cl" | grep -q 'resourceNames: \[crucible-vcluster\]' || { echo "crucible-labs: bind only crucible-vcluster"; exit 1; }
+if grep -qE '"\*"|- \*$|\[\*\]|escalate|impersonate|\broles\b' <<<"$cl"; then echo "crucible-labs: no wildcards, no escalation, no roles"; exit 1; fi
+ep=$(named Role crucible-api-endpoint)
+for want in 'namespace: default' 'resources: \[endpoints\]' 'verbs: \[get\]' 'resourceNames: \[kubernetes\]'; do
+  grep -q -- "$want" <<<"$ep" || { echo "endpoint Role: missing $want"; exit 1; }
+done
+named RoleBinding crucible-api-endpoint | grep -q 'kind: ServiceAccount, name: crucible, namespace: default' || { echo "endpoint RoleBinding: Crucible's account"; exit 1; }
+only=$(named ValidatingAdmissionPolicy crucible-labs-only)
+for want in 'operations: \[CREATE\], resources: \[serviceaccounts\]' \
+  'apiGroups: \[rbac.authorization.k8s.io\], apiVersions: \[v1\], operations: \[CREATE\], resources: \[rolebindings\]' \
+  "request.resource.resource != 'serviceaccounts' || object.metadata.name == 'vcluster-installer'" \
+  "object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'crucible-vcluster'" \
+  "size(object.subjects) == 1" "object.subjects\[0\].kind == 'ServiceAccount'" "object.subjects\[0\].name == 'vcluster-installer'" \
+  "object.subjects\[0\].namespace == request.namespace"; do
+  grep -q -- "$want" <<<"$only" || { echo "crucible-labs-only: missing $want"; exit 1; }
+done
+guard=$(named ValidatingAdmissionPolicy crucible-lab-control-label)
+for want in 'operations: \[CREATE, UPDATE\], resources: \[pods, "pods/\*"\]' "request.namespace.startsWith('lab-')" \
+  "'system:serviceaccount:default:crucible'" "'system:serviceaccount:kube-system:replicaset-controller'" "'system:kube-controller-manager'" \
+  "oldObject.metadata.labels\['crucible.io/part'\] == object.metadata.labels\['crucible.io/part'\]" \
+  "message: only Crucible may mark a lab pod as part of the lab's control plane"; do
+  grep -q -- "$want" <<<"$guard" || { echo "crucible-lab-control-label: missing $want"; exit 1; }
+done
+if grep -q 'matchConditions' <<<"$guard" && grep -q 'crucible-api-only' <<<"$guard"; then echo "the label guard applies to everyone, not only Crucible"; exit 1; fi
+named ValidatingAdmissionPolicyBinding crucible-lab-control-label | grep -q 'validationActions: \[Deny\]' || { echo "missing: the label guard's binding"; exit 1; }
+if err=$(helm template t "$chart" $base --set hostedClusterLabs.enabled=true 2>&1 >/dev/null); then echo "hosted cluster labs need toolboxImage"; exit 1; fi
+grep -q 'hostedClusterLabs.enabled needs' <<<"$err" || { echo "hosted without toolboxImage failed, but not by the guard"; exit 1; }
+if helm template t "$chart" $hosted --set clusterLabs.enabled=false >/dev/null 2>&1; then echo "hosted cluster labs need clusterLabs.enabled"; exit 1; fi
+helm template t "$chart" $base --set hostedClusterLabs.enabled=true --set clusterLabs.enabled=true --set toolboxImage=x --show-only templates/rbac.yaml >/dev/null ||
+  { echo "the cluster-check render of hosted cluster labs must work"; exit 1; }
 echo "helm chart OK"
 # Images: a digest wins over the tag; the pull secret lands on every pod that runs the server image.
 dg=sha256:$(printf 'a%.0s' $(seq 64))

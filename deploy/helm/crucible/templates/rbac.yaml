@@ -40,6 +40,18 @@ rules:
     resources: [persistentvolumeclaims]
     verbs: [create]               # aws labs: the workspace's disk; it goes with its namespace
   {{- end }}
+  {{- if .Values.hostedClusterLabs.enabled }}
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [create]               # hosted cluster labs: the lab's vcluster-installer account
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [create]               # ... bound to crucible-vcluster in its own namespace (admission checks every field)
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    verbs: [bind]                 # binding a role needs bind on it, as Crucible holds none of its rules
+    resourceNames: [crucible-vcluster]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -64,6 +76,10 @@ spec:
       - { apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [configmaps] }
       - { apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [persistentvolumeclaims] }
       - { apiGroups: [""], apiVersions: [v1], operations: [DELETE], resources: [pods, secrets, configmaps] }
+      {{- end }}
+      {{- if .Values.hostedClusterLabs.enabled }}
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [serviceaccounts] }
+      - { apiGroups: [rbac.authorization.k8s.io], apiVersions: [v1], operations: [CREATE], resources: [rolebindings] }
       {{- end }}
   matchConditions:
     - name: crucible-api-only
@@ -94,6 +110,18 @@ spec:
          object.metadata.labels['pod-security.kubernetes.io/enforce'] == 'baseline')
       message: lab namespaces must enforce Pod Security "baseline" (no privileged lab pods)
     {{- end }}
+    {{- if .Values.hostedClusterLabs.enabled }}
+    - expression: "request.resource.resource != 'serviceaccounts' || object.metadata.name == 'vcluster-installer'"
+      message: crucible serve may only create the service account vcluster-installer
+    - expression: >-
+        request.resource.resource != 'rolebindings' ||
+        (object.metadata.name == 'vcluster-installer' &&
+         object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'crucible-vcluster' &&
+         has(object.subjects) && size(object.subjects) == 1 &&
+         object.subjects[0].kind == 'ServiceAccount' && object.subjects[0].name == 'vcluster-installer' &&
+         has(object.subjects[0].namespace) && object.subjects[0].namespace == request.namespace)
+      message: crucible serve may only bind crucible-vcluster to its own namespace's vcluster-installer
+    {{- end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -101,6 +129,103 @@ metadata: { name: crucible-labs-only }
 spec:
   policyName: crucible-labs-only
   validationActions: [Deny]
+{{- if .Values.hostedClusterLabs.enabled }}
+---
+# Hosted cluster labs (internal/labs hosted_objects.go): what each lab's vcluster-installer may do, granted by a
+# RoleBinding in its own lab-<id> namespace only (never a ClusterRoleBinding). The vCluster 0.37.7 chart's Role rules,
+# which the installer passes on to the vCluster (RBAC lets it grant only what it holds), plus what helm needs to install
+# the chart. Bump with VCLUSTER_CHART in deploy/toolbox/Dockerfile.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: crucible-vcluster }
+rules:
+  - apiGroups: [""]
+    resources: [configmaps, secrets, services, pods, pods/attach, pods/portforward, pods/exec, persistentvolumeclaims]
+    verbs: [create, delete, patch, update, get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/status, pods/ephemeralcontainers]
+    verbs: [patch, update]
+  - apiGroups: [apps]
+    resources: [statefulsets, replicasets, deployments]
+    verbs: [get, list, watch, patch, update]
+  - apiGroups: [""]
+    resources: [endpoints, pods/log]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [endpoints]
+    verbs: [create, delete, patch, update]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [create, list, get, delete, patch, update, watch]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create, delete, patch, update, get, list, watch]
+  - apiGroups: [snapshot.storage.k8s.io]
+    resources: [volumesnapshots]
+    verbs: [create, delete, patch, update, get, list]
+  # helm: the vCluster's service account, its Role and RoleBinding, its Deployment
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [create, get, list, delete, update, patch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [create, get, list, delete, update, patch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [create, delete]
+---
+# Hosted cluster labs: the API server's address (default/kubernetes), the one host endpoint a lab's control pods may
+# reach (the lab-control-api NetworkPolicy). Reads are not admission-checked, so the grant names the one object.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: crucible-api-endpoint, namespace: default }
+rules:
+  - apiGroups: [""]
+    resources: [endpoints]
+    verbs: [get]
+    resourceNames: [kubernetes]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: crucible-api-endpoint, namespace: default }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: crucible-api-endpoint }
+subjects:
+  - { kind: ServiceAccount, name: crucible, namespace: {{ .Release.Namespace }} }
+---
+# Hosted cluster labs: the crucible.io/part label opens the host API to a pod (lab-control-api). In a lab-* namespace
+# only Crucible (the installer) and the ReplicaSet controller (the vCluster's Deployment) may put it on a pod, so a
+# trainee's pod synced from the vCluster can never claim it. Anyone may keep it unchanged (the kubelet's status
+# updates). Every user, unlike crucible-labs-only; every pod subresource, since pods/status can change labels too.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: crucible-lab-control-label }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods, "pods/*"] }
+  matchConditions:
+    - name: lab-namespaces
+      expression: "request.namespace.startsWith('lab-')"
+  validations:
+    - expression: >-
+        !has(object.metadata.labels) || !('crucible.io/part' in object.metadata.labels) ||
+        request.userInfo.username in ['system:serviceaccount:{{ .Release.Namespace }}:crucible',
+          'system:serviceaccount:kube-system:replicaset-controller', 'system:kube-controller-manager'] ||
+        (request.operation == 'UPDATE' && has(oldObject.metadata.labels) && 'crucible.io/part' in oldObject.metadata.labels &&
+         oldObject.metadata.labels['crucible.io/part'] == object.metadata.labels['crucible.io/part'])
+      message: only Crucible may mark a lab pod as part of the lab's control plane
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: crucible-lab-control-label }
+spec:
+  policyName: crucible-lab-control-label
+  validationActions: [Deny]
+{{- end }}
 {{- if .Values.awsLabs.enabled }}
 ---
 # Estimates (internal/labs aws.go Plan): one-shot terraform plan pods, each with its own credentials secret and module

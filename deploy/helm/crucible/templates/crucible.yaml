@@ -92,6 +92,10 @@ spec:
             {{- with .Values.toolboxImage }}
             - { name: CRUCIBLE_TOOLBOX_IMAGE, value: {{ . | quote }} }
             {{- end }}
+            {{- if .Values.hostedClusterLabs.enabled }}
+            {{- if or (not .Values.clusterLabs.enabled) (not .Values.toolboxImage) }}{{ fail "hostedClusterLabs.enabled needs clusterLabs.enabled and toolboxImage: each lab's vCluster and toolbox run in Crucible's cluster" }}{{ end }}
+            - { name: CRUCIBLE_HOSTED_CLUSTER_LABS, value: "1" }
+            {{- end }}
             {{- if .Values.awsLabs.enabled }}
             {{- if not .Values.clusterLabs.enabled }}{{ fail "awsLabs.enabled needs clusterLabs.enabled: the workspace and terraform pods run in the cluster" }}{{ end }}
             {{- if and (not .Values.awsLabs.dryRun) (or (not .Values.awsLabs.labRoleArn) (not .Values.awsLabs.opsRoleArn) (not .Values.awsLabs.stateBucket) (not .Values.awsLabs.planRoleArn) (and .Values.awsLabs.exportBucket (not .Values.awsLabs.exportName))) }}{{ fail "awsLabs needs labRoleArn, opsRoleArn, stateBucket and planRoleArn, and exportName with exportBucket (the deploy/aws/labs outputs; no exportBucket: billed spend is off)" }}{{ end }}

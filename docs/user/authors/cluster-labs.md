@@ -76,5 +76,8 @@ toolbox and checks run on Crucible's side, and ending the lab deletes the virtua
   requests, 40 pods, and 5 volume claims of 10 GiB in all. A container that names no resources asks for 50m CPU and
   64 MiB and may use 500m and 512 MiB; none may use more than 2 CPUs and 2 GiB. Pods past these are refused, so the
   chart's install times out. When Crucible's node itself is full, the lab fails to start with a "no room" message.
+- **A few at a time.** Only a set number of labs (3 unless the install changes it) run on Crucible's cluster at once.
+  Past that, a start is refused with *Crucible's cluster is full right now (3 labs running). Try again later, or pick
+  a cluster of your own.* A class that runs a hosted lab together should plan for it, or use their own clusters.
 - **No way out to private networks.** Pods reach the internet and each other, never the node, the cloud's metadata
   service or other labs.

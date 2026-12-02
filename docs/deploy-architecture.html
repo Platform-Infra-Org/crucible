@@ -1237,10 +1237,17 @@ body { margin: 0; }
         Crucible (on the installer pod) and the ReplicaSet controller (the vCluster's Deployment) may create a pod carrying it or add
         it to one. Anyone else may only leave it as it was. A trainee's pod synced out of the vCluster is refused with
         <i>only Crucible may mark a lab pod as part of the lab's control plane</i>.</p></div>
-      <div><h3>Room on the node</h3><p>Each lab may request up to 1.5 CPU and 3 GiB. On the default <code>t3a.xlarge</code>
-        (4 vCPU, 16 GiB), after k3s, Crucible and Postgres, about two labs fit when each asks for its whole quota; most ask for
-        far less. A lab whose pods find no room for two minutes fails to start with <i>the lab cluster has no room for another
-        lab right now</i>. A bigger <code>instance_type</code> makes more room.</p></div>
+      <div><h3>Room on the node</h3><p>Labs can never crowd out Crucible or each other, in three ways. Each lab is held by
+        its quota and limits (above): up to 1.5 CPU and 3 GiB requested. At most <code>hosted_cluster_max_labs</code>
+        (Helm <code>hostedClusterLabs.maxLabs</code>, default 3) hosted labs run at once: the server counts them under a lock
+        when one starts, labs waiting or still being removed included, and refuses the next with <i>Crucible's cluster is full
+        right now (3 labs running). Try again later, or pick a cluster of your own.</i> Labs on trainees' own clusters don't
+        count. And the API, Postgres and the backup job run at PriorityClass <code>crucible-platform</code> (value 1000000)
+        with Guaranteed QoS, so a lab pod can never keep them from scheduling, and under memory pressure lab pods go first.</p>
+        <p>On the default <code>t3a.xlarge</code> (4 vCPU, 16 GiB) three labs fit by memory. Most ask for far less than their
+        whole quota; three that each ask for all of their CPU don't fit, and a lab whose pods find no room for two minutes fails
+        to start with <i>the lab cluster has no room for another lab right now</i>. A bigger <code>instance_type</code> makes
+        more room; raise the cap with it (<a href="aws-deploy.html#hosted">sizing it</a>).</p></div>
     </div>
   </section>
 

@@ -83,6 +83,20 @@ func TestHostedClusterLabOnKind(t *testing.T) {
 	}
 	dry := metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}} // admission runs; nothing is stored
 
+	t.Run("Crucible reads the room on its cluster", func(t *testing.T) {
+		c, err := r.Capacity(ctx, "crucible", DefaultSystemReserve) // as the crucible service account: list rights only
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := ResourcesOf(tr.Module("03-cluster-heat").Lab)
+		if c.Allocatable.CPUMilli <= 0 || c.Allocatable.MemoryBytes <= 0 {
+			t.Fatalf("nothing allocatable: %+v", c)
+		}
+		if c.Labs.CPUMilli < want.CPU.MilliValue() || c.Labs.MemoryBytes < want.Memory.Value() {
+			t.Fatalf("the lab's quota is not counted in Labs: %+v, the lab reserves %v and %v", c.Labs, want.CPU.String(), want.Memory.String())
+		}
+	})
+
 	t.Run("charts deployed", func(t *testing.T) {
 		run(t, true, "helm list -n "+ns+" --deployed -q | grep -qx forge")
 	})

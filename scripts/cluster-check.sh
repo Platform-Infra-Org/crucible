@@ -112,6 +112,16 @@ kubectl --kubeconfig .local/kind/kubeconfig -n lab-e2edelete delete pod victim -
 kubectl --context "$ctx" delete namespace lab-e2edelete --wait=false >/dev/null
 echo "denied outside lab namespaces, allowed inside"
 
+echo "== hosted labs: the service account reads the room (nodes, quotas, its own pods) and nothing more"
+sa() { kubectl --kubeconfig .local/kind/kubeconfig auth can-i "$@"; }
+for can in "list nodes" "list resourcequotas -A" "list pods -n crucible"; do
+  sa $can >/dev/null || { echo "the service account cannot $can"; exit 1; }
+done
+for cannot in "list pods -A" "list pods -n kube-system" "get secrets -n crucible" "update nodes"; do
+  sa $cannot >/dev/null 2>&1 && { echo "the service account may $cannot"; exit 1; }
+done
+echo "reads the room, nothing more"
+
 echo "== toolbox image for cluster labs (the browser run's agent, and hosted labs on kind)"
 make toolbox TOOLBOX_TAG=e2e
 kind load docker-image crucible-toolbox:e2e --name "$name"

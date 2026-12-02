@@ -215,6 +215,23 @@ now.
 **Rights.** Crucible's service account gains read-only `list` on `nodes` and on `resourcequotas` (cluster-wide;
 neither holds secrets) and `list` on `pods` in its own namespace only. No write rights change.
 
+## 10. Closing the policy start-up window (found on kind, 2026-12-02)
+
+A NetworkPolicy takes effect a few seconds after a new pod starts. Crucible's own lab pods wait behind the IMDS
+guard, but pods a trainee creates inside the vCluster are synced to the host with no guard, so for those seconds
+they can reach the node's metadata service. On AWS the node allows a token response two hops away (pods need it
+today: the API assumes lab roles with the node role, and the backup job uses it), so a trainee could read the node
+role's credentials. The fix does not rely on policy timing:
+
+- The node's metadata hop limit drops to **1**: a token response can no longer reach any pod on the pod network.
+- The pods that need the node role, Crucible's API and the backup/restore jobs, run with `hostNetwork: true` and
+  `dnsPolicy: ClusterFirstWithHostNet`. They are Crucible's own, in its own namespace, and Pod Security keeps
+  `hostNetwork` out of every `lab-*` namespace.
+- The node's security group keeps the API's port closed from outside, as today.
+
+What remains in the window: reaching another lab's pod or the host API without credentials for a few seconds.
+That is accepted and written in deploy-architecture.html.
+
 ## Out of scope
 
 The Argo CD UI in the browser, autoscaled worker nodes and a price per hour, hosted labs sleeping with the platform,

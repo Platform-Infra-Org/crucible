@@ -1478,8 +1478,9 @@ var exactVersion = regexp.MustCompile(`^v?\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$`)
 var kindLine = regexp.MustCompile(`(?m)^kind:\s*["']?([A-Za-z]+)`)
 var safePath = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 
-// maxChartTimeouts bounds a lab's install inside the server's 15m provisioning budget, with room for the rest.
-const maxChartTimeouts = 12 * time.Minute
+// MaxChartTimeouts bounds a lab's install inside the server's 15m provisioning budget (a lab on the trainee's cluster),
+// with room for the rest.
+const MaxChartTimeouts = 12 * time.Minute
 
 // clusterLab checks a runtime: cluster lab's charts (spec 2026-10-11 §1).
 func (l *loader) clusterLab(dir, lf string, lab *Lab) {
@@ -1493,8 +1494,8 @@ func (l *loader) clusterLab(dir, lf string, lab *Lab) {
 	seen := map[string]bool{}
 	var total time.Duration
 	defer func() {
-		if total > maxChartTimeouts {
-			l.add(lf, "the charts' timeouts add up to %s; keep them within %s (a lab has 15m to start)", total, maxChartTimeouts)
+		if total > MaxChartTimeouts {
+			l.add(lf, "the charts' timeouts add up to %s; keep them within %s (a lab has 15m to start)", total, MaxChartTimeouts)
 		}
 	}()
 	for i := range lab.Cluster.Charts {

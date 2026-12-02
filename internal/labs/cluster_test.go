@@ -488,6 +488,32 @@ func (d *deadlineRunner) Destroy(ctx context.Context, in *Instance) error {
 
 // An agent reconnecting with a cluster lab that ended while it was offline removes it through the cluster runner, with
 // a cluster destroy's time; a running cluster lab it no longer has ends.
+// The laptop never has a lab on Crucible's cluster: an agent reconnecting with nothing must not end it.
+func TestReconcileAgentLeavesHostedLabs(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	now := f.clk.Now()
+	mk := func(kubeContext, module string) *Instance {
+		in := &Instance{ID: newLabID(), UserID: f.u.ID, Team: "forge", Training: "forge-101", Module: module, SHA: "abc",
+			Runtime: "cluster", State: Ready, CreatedAt: now, LastActivityAt: now, TTL: time.Hour, IdleTimeout: 30 * time.Minute, Tier: "auto",
+			ClusterContext: kubeContext}
+		if err := f.s.insert(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+		return in
+	}
+	hosted, mine := mk(HostedContext, "03-cluster-heat"), mk("kind-dev", "02-first-lab")
+	f.s.Runners["cluster"] = &deadlineRunner{fakeRunner: &fakeRunner{}, left: map[string]time.Duration{}}
+	f.s.ReconcileAgent(ctx, f.u.ID, nil)
+	f.waitState(t, f.u, mine.ID, Destroyed)
+	if got, _ := f.s.Get(ctx, f.u, mine.ID); got.EndReason != "agent_restarted" {
+		t.Fatalf("own-cluster lab: %+v", got)
+	}
+	if got, _ := f.s.Get(ctx, f.u, hosted.ID); got.State != Ready {
+		t.Fatalf("hosted lab: %s", got.State)
+	}
+}
+
 func TestReconcileAgentWithClusterLabs(t *testing.T) {
 	f := setup(t, true)
 	ctx := context.Background()

@@ -435,7 +435,7 @@ func (s *Service) view(ctx context.Context, inst *Instance) (*View, error) {
 		OpenTerminals: s.openTabs(inst.ID),
 		ServerNow:     s.Now(), EndsAt: inst.EndsAt, LimitReason: inst.LimitReason, EndReason: inst.EndReason,
 		IdleWarningS: int(inst.IdleWarning.Seconds()), IdleTimeoutS: int(inst.IdleTimeout.Seconds()),
-		EstimateUSD: inst.EstimateUSD, Tier: inst.Tier, OverCap: inst.OverCap, CapReason: inst.CapReason, EscalateAt: inst.EscalateAt, DecidedBy: inst.DecidedBy, DecisionNote: inst.DecisionNote, ClusterContext: inst.ClusterContext, SleptAs: inst.SleptAs, SleptAt: inst.SleptAt, WokeAt: inst.WokeAt, SelfReported: selfReported(inst.Runtime), Complete: true,
+		EstimateUSD: inst.EstimateUSD, Tier: inst.Tier, OverCap: inst.OverCap, CapReason: inst.CapReason, EscalateAt: inst.EscalateAt, DecidedBy: inst.DecidedBy, DecisionNote: inst.DecisionNote, ClusterContext: inst.ClusterContext, SleptAs: inst.SleptAs, SleptAt: inst.SleptAt, WokeAt: inst.WokeAt, SelfReported: selfReported(inst.Runtime, inst.ClusterContext), Complete: true,
 		LabReview: rv.Feedback()}
 	for _, t := range lab.Tasks {
 		tv := TaskView{ID: t.ID, Title: taskTitle(lab, t), Status: statuses[t.ID], Points: t.Points,
@@ -840,9 +840,13 @@ type labProvisioner interface {
 // Time limits per runtime. An aws lab runs terraform in pods with a 50-minute deadline (tfPod), so its provisioning
 // and destroy get longer than that, and the sweep calls them hung or stuck only after they had their full time.
 // The SQL in Sweep mirrors these.
-func provisionTimeout(runtime string) time.Duration {
-	if runtime == "aws" {
+// A hosted cluster lab waits for its vCluster installer pod (a 10-minute deadline), then every chart's timeout.
+func provisionTimeout(inst *Instance) time.Duration {
+	switch {
+	case inst.Runtime == "aws":
 		return 60 * time.Minute // sweep: hung after 65
+	case inst.Runtime == "cluster" && inst.ClusterContext == HostedContext:
+		return 10*time.Minute + content.MaxChartTimeouts + 3*time.Minute // 25m; sweep: hung after 25
 	}
 	return 15 * time.Minute // sweep: hung after 15
 }
@@ -864,7 +868,7 @@ func destroyTimeout(runtime string) time.Duration {
 func slowDestroy(runtime string) bool { return runtime == "aws" || runtime == "cluster" }
 
 func (s *Service) provision(ctx context.Context, inst *Instance, lab *content.Lab) {
-	ctx, cancel := context.WithTimeout(ctx, provisionTimeout(inst.Runtime))
+	ctx, cancel := context.WithTimeout(ctx, provisionTimeout(inst))
 	defer cancel()
 	r, err := s.runner(inst.Runtime)
 	s.event(ctx, inst.ID, "progress", "preparing workspace") // the loader shows these (spec §8.3)
@@ -1167,7 +1171,7 @@ func (s *Service) Check(ctx context.Context, u *auth.User, labID, taskID, answer
 		return nil, s.runnerErr(err)
 	}
 	if _, err := s.DB.Exec(ctx, `INSERT INTO check_runs (lab_id, task, exit_code, output, answer, self_reported)
-		VALUES ($1, $2, $3, $4, $5, $6)`, inst.ID, taskID, res.ExitCode, res.Output, answer, selfReported(inst.Runtime)); err != nil {
+		VALUES ($1, $2, $3, $4, $5, $6)`, inst.ID, taskID, res.ExitCode, res.Output, answer, selfReported(inst.Runtime, inst.ClusterContext)); err != nil {
 		return nil, err
 	}
 	if inst.Runtime == "cluster" {
@@ -1564,7 +1568,9 @@ func (s *Service) Sweep(ctx context.Context) {
 		   OR (state = 'waking' AND waking_since < $1 - interval '20 minutes')
 		   OR (state = 'ready' AND (ends_at <= $1 OR last_activity_at + idle_timeout_s * interval '1 second' <= $1))
 		   OR (state = 'provisioning' AND coalesce(decided_at, created_at) < $1 -
-		       CASE WHEN runtime = 'aws' THEN interval '65 minutes' ELSE interval '15 minutes' END)
+		       CASE WHEN runtime = 'aws' THEN interval '65 minutes'
+		            WHEN runtime = 'cluster' AND cluster_context = 'crucible-hosted' THEN interval '25 minutes'
+		            ELSE interval '15 minutes' END)
 		   OR (state = 'destroying' AND destroyed_at < $1 -
 		       CASE runtime WHEN 'aws' THEN interval '70 minutes' WHEN 'cluster' THEN interval '12 minutes' ELSE interval '10 minutes' END)
 		   OR (state = 'pending_approval' AND escalate_at <= $1)`, now)
@@ -1706,7 +1712,8 @@ func (s *Service) ReconcileAgent(ctx context.Context, userID int64, liveIDs []st
 		live[id] = true
 	}
 	rows, err := s.DB.Query(ctx, `SELECT `+instCols+` FROM lab_instances
-		WHERE user_id = $1 AND runtime IN ('local', 'cluster') AND state IN ('provisioning', 'ready')`, userID)
+		WHERE user_id = $1 AND runtime IN ('local', 'cluster') AND state IN ('provisioning', 'ready')
+		  AND NOT (runtime = 'cluster' AND cluster_context = 'crucible-hosted')`, userID) // the laptop never has a hosted lab
 	if err != nil {
 		s.Log.Error("agent reconcile query failed", "user", userID, "err", err)
 		return
@@ -1741,7 +1748,10 @@ func (s *Service) ReconcileAgent(ctx context.Context, userID int64, liveIDs []st
 }
 
 // selfReported: results come from the trainee's machine (laptop labs, and cluster labs through the agent).
-func selfReported(runtime string) bool { return runtime == "local" || runtime == "cluster" }
+// Hosted cluster labs run their checks on the server, so they are not.
+func selfReported(runtime, clusterContext string) bool {
+	return runtime == "local" || (runtime == "cluster" && clusterContext != HostedContext)
+}
 
 // scriptBody is what a script step runs: a ready: check runs crucible ready in the toolbox, anything else its file.
 func scriptBody(lab *content.Lab, sc *content.Script) ([]byte, error) {

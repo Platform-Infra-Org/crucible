@@ -244,6 +244,16 @@ variable "hosted_cluster_max_labs" {
   }
 }
 
+variable "hosted_cluster_max_lab" {
+  type        = map(string)
+  default     = { cpu = "4", memory = "8Gi", cpu_limit = "16", memory_limit = "16Gi", pods = "100", storage = "50Gi" }
+  description = "The most one hosted cluster lab may ask for (lab.yaml cluster.resources); a lab over any value is refused. Keys: cpu, memory, cpu_limit, memory_limit, pods, storage; any left out keep the chart's default."
+  validation {
+    condition     = alltrue([for k in keys(var.hosted_cluster_max_lab) : contains(["cpu", "memory", "cpu_limit", "memory_limit", "pods", "storage"], k)])
+    error_message = "hosted_cluster_max_lab keys are cpu, memory, cpu_limit, memory_limit, pods and storage."
+  }
+}
+
 # Email (optional). Without smtp_addr Crucible sends no email; Slack/Teams webhooks still work.
 variable "smtp_addr" {
   type        = string

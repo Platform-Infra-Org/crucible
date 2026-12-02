@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/client-go/tools/clientcmd"
 
 	"crucible/internal/agenthub"
@@ -268,6 +270,13 @@ func run(ctx context.Context) error {
 			return err
 		}
 		slog.Info("hosted cluster labs: at most this many run at once", "max", cr.MaxHosted)
+		if cr.Ceiling, err = hostedMaxLab(os.Getenv("CRUCIBLE_HOSTED_CLUSTER_MAX_LAB")); err != nil {
+			return err
+		}
+		if cr.System, err = hostedSystemReserve(os.Getenv("CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE")); err != nil {
+			return err
+		}
+		cr.CrucibleNamespace = env("CRUCIBLE_NAMESPACE", "crucible") // the chart sets the release namespace
 	}
 	if cr != nil {
 		runners["cluster"], estimators["cluster"] = *cr, labs.FixedRates{} // free: the trainee's cluster, or Crucible's fixed node
@@ -517,6 +526,63 @@ func hostedMaxLabs(v string) (int, error) {
 		return 0, errors.New("CRUCIBLE_HOSTED_CLUSTER_MAX_LABS must be a positive whole number")
 	}
 	return n, nil
+}
+
+// hostedSizes reads a size list from the variable name, "cpu=4,memory=8Gi": each key one of keys and at most once,
+// each value a positive Kubernetes quantity (pods: a whole number).
+func hostedSizes(name, v string, keys ...string) (map[string]resource.Quantity, error) {
+	out := map[string]resource.Quantity{}
+	if v == "" {
+		return out, nil
+	}
+	for item := range strings.SplitSeq(v, ",") {
+		k, val, _ := strings.Cut(strings.TrimSpace(item), "=")
+		q, err := resource.ParseQuantity(val)
+		if k == "pods" {
+			n, perr := strconv.Atoi(val)
+			q, err = *resource.NewQuantity(int64(n), resource.DecimalSI), perr
+		}
+		if _, dup := out[k]; dup || !slices.Contains(keys, k) || err != nil || q.Sign() <= 0 {
+			return nil, fmt.Errorf("%s: %q must be key=value, each key once, one of %s, and the value a positive Kubernetes quantity such as 4 or 8Gi",
+				name, item, strings.Join(keys, ", "))
+		}
+		out[k] = q
+	}
+	return out, nil
+}
+
+// hostedMaxLab reads CRUCIBLE_HOSTED_CLUSTER_MAX_LAB, the most one hosted lab may ask for; unset values keep the default.
+func hostedMaxLab(v string) (labs.Resources, error) {
+	m, err := hostedSizes("CRUCIBLE_HOSTED_CLUSTER_MAX_LAB", v, "cpu", "memory", "cpu_limit", "memory_limit", "pods", "storage")
+	if err != nil {
+		return labs.Resources{}, err
+	}
+	r := labs.DefaultCeiling()
+	for k, dst := range map[string]*resource.Quantity{"cpu": &r.CPU, "memory": &r.Memory, "cpu_limit": &r.CPULimit, "memory_limit": &r.MemoryLimit, "storage": &r.Storage} {
+		if q, ok := m[k]; ok {
+			*dst = q
+		}
+	}
+	if q, ok := m["pods"]; ok {
+		r.Pods = q.Value()
+	}
+	return r, nil
+}
+
+// hostedSystemReserve reads CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE, what k3s's own pods hold; unset values keep the default.
+func hostedSystemReserve(v string) (labs.ResourcePair, error) {
+	m, err := hostedSizes("CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE", v, "cpu", "memory")
+	if err != nil {
+		return labs.ResourcePair{}, err
+	}
+	p := labs.DefaultSystemReserve
+	if q, ok := m["cpu"]; ok {
+		p.CPUMilli = q.MilliValue()
+	}
+	if q, ok := m["memory"]; ok {
+		p.MemoryBytes = q.Value()
+	}
+	return p, nil
 }
 
 // clusterLabRunner: cluster labs run on trainees' own clusters when a toolbox image is set, and also on Crucible's

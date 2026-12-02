@@ -173,7 +173,7 @@ if helm template t "$chart" $aws --set clusterLabs.enabled=false >/dev/null 2>&1
 if helm template t "$chart" $base --set awsLabs.enabled=true >/dev/null 2>&1; then echo "aws labs need the lab account's role ARNs"; exit 1; fi
 # Hosted cluster labs: a vCluster per lab in lab-<id> on Crucible's cluster. Off by default; when on, Crucible may create
 # only the installer's account and its binding to crucible-vcluster, and only Crucible marks a pod as the control plane.
-if grep -qE 'CRUCIBLE_HOSTED_CLUSTER_LABS|CRUCIBLE_HOSTED_CLUSTER_MAX_LABS|crucible-vcluster|crucible-lab-control-label|crucible-lab-installer-binding|serviceaccounts|endpoints' <<<"$out"; then
+if grep -qE 'CRUCIBLE_HOSTED_CLUSTER_|CRUCIBLE_NAMESPACE|crucible-vcluster|crucible-lab-control-label|crucible-lab-installer-binding|crucible-capacity|serviceaccounts|endpoints|nodes' <<<"$out"; then
   echo "hosted cluster labs must be opt-in"; exit 1
 fi
 hosted="$base --set hostedClusterLabs.enabled=true --set toolboxImage=x@sha256:y"
@@ -182,6 +182,17 @@ grep -q 'name: CRUCIBLE_HOSTED_CLUSTER_LABS, value: "1"' <<<"$hout" || { echo "m
 grep -q 'name: CRUCIBLE_HOSTED_CLUSTER_MAX_LABS, value: "3"' <<<"$hout" || { echo "missing: CRUCIBLE_HOSTED_CLUSTER_MAX_LABS, default 3"; exit 1; }
 grep -q 'name: CRUCIBLE_HOSTED_CLUSTER_MAX_LABS, value: "5"' <<<"$(helm template t "$chart" $hosted --set hostedClusterLabs.maxLabs=5)" ||
   { echo "hostedClusterLabs.maxLabs must reach the API"; exit 1; }
+# The room for hosted labs: the per-lab ceiling, the system reserve and Crucible's namespace reach the API.
+for want in 'name: CRUCIBLE_HOSTED_CLUSTER_MAX_LAB, value: "cpu=4,cpu_limit=16,memory=8Gi,memory_limit=16Gi,pods=100,storage=50Gi"' \
+  'name: CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE, value: "cpu=500m,memory=1Gi"' 'name: CRUCIBLE_NAMESPACE, value: "default"'; do
+  grep -q -- "$want" <<<"$hout" || { echo "missing: $want"; exit 1; }
+done
+grep -q 'name: CRUCIBLE_HOSTED_CLUSTER_MAX_LAB, value: "cpu=4,cpu_limit=16,memory=12Gi,memory_limit=16Gi,pods=150,storage=50Gi"' \
+  <<<"$(helm template t "$chart" $hosted --set hostedClusterLabs.maxLab.memory=12Gi --set hostedClusterLabs.maxLab.pods=150)" ||
+  { echo "hostedClusterLabs.maxLab must reach the API, each value over its default"; exit 1; }
+grep -q 'name: CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE, value: "cpu=1,memory=2Gi"' \
+  <<<"$(helm template t "$chart" $hosted --set hostedClusterLabs.systemReserve.cpu=1 --set hostedClusterLabs.systemReserve.memory=2Gi)" ||
+  { echo "hostedClusterLabs.systemReserve must reach the API"; exit 1; }
 hrbac=$(helm template t "$chart" $hosted --show-only templates/rbac.yaml)
 named() { awk -v k="kind: $1\n" -v n="[{ ]name: $2[ ,}\n]" 'BEGIN{RS="\n---\n"} index($0, k) && $0 ~ n' <<<"$hrbac"; }   # one rendered object
 vc=$(named ClusterRole crucible-vcluster)
@@ -199,6 +210,15 @@ grep -A1 'resources: \[rolebindings\]' <<<"$cl" | grep -q 'verbs: \[create\]' ||
 grep -A2 'resources: \[clusterroles\]' <<<"$cl" | grep -q 'verbs: \[bind\]' || { echo "crucible-labs: clusterroles bind"; exit 1; }
 grep -A2 'resources: \[clusterroles\]' <<<"$cl" | grep -q 'resourceNames: \[crucible-vcluster\]' || { echo "crucible-labs: bind only crucible-vcluster"; exit 1; }
 if grep -qE '"\*"|- \*$|\[\*\]|escalate|impersonate|\broles\b' <<<"$cl"; then echo "crucible-labs: no wildcards, no escalation, no roles"; exit 1; fi
+# Reading the room: list nodes and resource quotas cluster-wide, and pods only in Crucible's own namespace. Read-only.
+grep -A1 'resources: \[nodes, resourcequotas\]' <<<"$cl" | grep -q 'verbs: \[list\]' || { echo "crucible-labs: list nodes and resourcequotas"; exit 1; }
+grep -A1 'resources: \[pods\]' <<<"$cl" | grep -q 'verbs: \[[^]]*list' && { echo "crucible-labs: no cluster-wide pod list"; exit 1; }
+cap=$(named Role crucible-capacity)
+for want in 'namespace: default' 'resources: \[pods\]' 'verbs: \[list\]'; do
+  grep -q -- "$want" <<<"$cap" || { echo "capacity Role: missing $want"; exit 1; }
+done
+[ "$(grep -c 'resources:' <<<"$cap")" = 1 ] || { echo "capacity Role: pods only"; exit 1; }
+named RoleBinding crucible-capacity | grep -q 'kind: ServiceAccount, name: crucible, namespace: default' || { echo "capacity RoleBinding: Crucible's account"; exit 1; }
 ep=$(named Role crucible-api-endpoint)
 for want in 'namespace: default' 'resources: \[endpoints\]' 'verbs: \[get\]' 'resourceNames: \[kubernetes\]'; do
   grep -q -- "$want" <<<"$ep" || { echo "endpoint Role: missing $want"; exit 1; }

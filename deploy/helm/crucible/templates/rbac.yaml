@@ -51,6 +51,9 @@ rules:
     resources: [clusterroles]
     verbs: [bind]                 # binding a role needs bind on it, as Crucible holds none of its rules
     resourceNames: [crucible-vcluster]
+  - apiGroups: [""]
+    resources: [nodes, resourcequotas]
+    verbs: [list]                 # hosted cluster labs: the room on the cluster (capacity.go); neither holds secrets
   {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -216,6 +219,22 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: { name: crucible-api-endpoint, namespace: default }
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: crucible-api-endpoint }
+subjects:
+  - { kind: ServiceAccount, name: crucible, namespace: {{ .Release.Namespace }} }
+---
+# Hosted cluster labs: Crucible's own pods' requests, kept out of the room for labs (capacity.go). This namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: crucible-capacity, namespace: {{ .Release.Namespace }} }
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: crucible-capacity, namespace: {{ .Release.Namespace }} }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: crucible-capacity }
 subjects:
   - { kind: ServiceAccount, name: crucible, namespace: {{ .Release.Namespace }} }
 ---

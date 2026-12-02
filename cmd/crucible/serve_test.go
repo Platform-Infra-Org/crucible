@@ -236,3 +236,37 @@ func TestHostedMaxLabs(t *testing.T) {
 		}
 	}
 }
+
+func TestHostedMaxLab(t *testing.T) {
+	r, err := hostedMaxLab("")
+	if err != nil || r.CPU.String() != "4" || r.Memory.String() != "8Gi" || r.CPULimit.String() != "16" || r.MemoryLimit.String() != "16Gi" ||
+		r.Pods != 100 || r.Storage.String() != "50Gi" {
+		t.Fatalf("defaults: %+v %v", r, err)
+	}
+	r, err = hostedMaxLab("memory=12Gi, pods=150,cpu=6000m")
+	if err != nil || r.Memory.String() != "12Gi" || r.Pods != 150 || r.CPU.MilliValue() != 6000 || r.Storage.String() != "50Gi" {
+		t.Fatalf("a subset over the defaults: %+v %v", r, err)
+	}
+	for _, bad := range []string{"memory", "memory=lots", "memory=0", "cpu=-1", "pods=1.5", "pods=0", "gpu=1", "cpu=1,cpu=2", "cpu=1,,memory=2Gi"} {
+		if _, err := hostedMaxLab(bad); err == nil || !strings.HasPrefix(err.Error(), "CRUCIBLE_HOSTED_CLUSTER_MAX_LAB: ") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
+func TestHostedSystemReserve(t *testing.T) {
+	if p, err := hostedSystemReserve(""); err != nil || p != labs.DefaultSystemReserve {
+		t.Fatalf("default: %+v %v", p, err)
+	}
+	if p, err := hostedSystemReserve("cpu=1,memory=2Gi"); err != nil || p != (labs.ResourcePair{CPUMilli: 1000, MemoryBytes: 2 << 30}) {
+		t.Fatalf("set: %+v %v", p, err)
+	}
+	if p, err := hostedSystemReserve("memory=512Mi"); err != nil || p != (labs.ResourcePair{CPUMilli: 500, MemoryBytes: 512 << 20}) {
+		t.Fatalf("a subset: %+v %v", p, err)
+	}
+	for _, bad := range []string{"pods=3", "cpu=x", "memory=-1Gi"} {
+		if _, err := hostedSystemReserve(bad); err == nil || !strings.HasPrefix(err.Error(), "CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE: ") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

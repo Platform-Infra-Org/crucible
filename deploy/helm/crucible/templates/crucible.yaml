@@ -102,6 +102,9 @@ spec:
             {{- if or (not .Values.clusterLabs.enabled) (not .Values.toolboxImage) }}{{ fail "hostedClusterLabs.enabled needs clusterLabs.enabled and toolboxImage: each lab's vCluster and toolbox run in Crucible's cluster" }}{{ end }}
             - { name: CRUCIBLE_HOSTED_CLUSTER_LABS, value: "1" }
             - { name: CRUCIBLE_HOSTED_CLUSTER_MAX_LABS, value: {{ .Values.hostedClusterLabs.maxLabs | int | quote }} }
+            - { name: CRUCIBLE_HOSTED_CLUSTER_MAX_LAB, value: {{ include "crucible.sizes" .Values.hostedClusterLabs.maxLab | quote }} }
+            - { name: CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE, value: {{ include "crucible.sizes" .Values.hostedClusterLabs.systemReserve | quote }} }
+            - { name: CRUCIBLE_NAMESPACE, value: {{ .Release.Namespace | quote }} }   # Crucible's own pods: kept out of the room for labs
             {{- end }}
             {{- if .Values.awsLabs.enabled }}
             {{- if not .Values.clusterLabs.enabled }}{{ fail "awsLabs.enabled needs clusterLabs.enabled: the workspace and terraform pods run in the cluster" }}{{ end }}

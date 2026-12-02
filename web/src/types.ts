@@ -61,7 +61,8 @@ export type ModuleLab = { title: string; runtime: string; runtime_ready: boolean
   estimate_usd: number; estimate_breakdown?: EstimateBreakdown | null; needs_approval: boolean; blocked?: string; contexts?: KubeContext[]; cluster_wide?: boolean }
 /** An aws lab's planned resources priced line by line; `note` is the server's words ("free", "declared", "usage not stated"…). */
 export type EstimateBreakdown = { hourly_usd: number; lines: { address: string; type: string; hourly_usd: number; usage_hourly_usd: number; note?: string }[] }
-export type KubeContext = { name: string; server: string }
+/** `hosted`: Crucible's own cluster (a private vCluster per lab), no agent needed. */
+export type KubeContext = { name: string; server: string; hosted?: boolean }
 export type ReleaseStatus = 'healthy' | 'progressing' | 'failing'
 export type Health = { releases: { name: string; status: ReleaseStatus; unready: string[] }[] }
 

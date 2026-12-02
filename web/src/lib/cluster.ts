@@ -24,9 +24,11 @@ export function keepPick(contexts: KubeContext[], current: string, remembered: s
   return offered(contexts, current) ? current : pickContext(contexts, remembered)
 }
 
-// clusterReady: a cluster lab starts only on a context the agent reports now, and a cluster-wide one only with consent.
+// clusterReady: a cluster lab starts only on a context the server offers now, and a cluster-wide one on the trainee's
+// own cluster only with consent (Crucible's cluster is a private vCluster per lab, so it needs none).
 export function clusterReady(contexts: KubeContext[], pick: string, clusterWide: boolean, consent: boolean): boolean {
-  return offered(contexts, pick) && (!clusterWide || consent)
+  const hosted = !!contexts.find((c) => c.name === pick)?.hosted
+  return offered(contexts, pick) && (!clusterWide || hosted || consent)
 }
 
 // keepAsking: the lab page re-asks while the agent is away, and for a cluster lab while there is no usable pick (the

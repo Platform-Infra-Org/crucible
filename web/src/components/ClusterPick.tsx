@@ -17,11 +17,11 @@ export function ClusterPick({ contexts, value, onChange, clusterWide, consent, o
       <label>Run it on
         <select value={value} onChange={(e) => onChange(e.target.value)}>
           <option value="">Pick a cluster…</option>
-          {contexts.map((c) => <option key={c.name} value={c.name}>{c.name} · {c.server || 'no server'}</option>)}
+          {contexts.map((c) => <option key={c.name} value={c.name}>{c.hosted ? "Crucible's cluster · nothing to install" : `${c.name} · ${c.server || 'no server'}`}</option>)}
         </select>
       </label>
       <p className="muted">The lab installs into its own namespace there and is removed when it ends.</p>
-      {clusterWide && (
+      {clusterWide && !contexts.find((c) => c.name === value)?.hosted && (
         <label className="check">
           <input type="checkbox" checked={consent} onChange={(e) => onConsent(e.target.checked)} />
           This lab creates cluster-wide resources (like CRDs) that may stay on the cluster after it ends.

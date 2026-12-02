@@ -25,6 +25,12 @@ describe('the lab page and the agent', () => {
     expect(clusterReady(cs, 'kind-dev', true, false)).toBe(false)
     expect(clusterReady(cs, 'kind-dev', true, true)).toBe(true)
   })
+  test('Crucible\'s cluster needs no consent; the hosted-only list preselects it', () => {
+    const hs = [{ name: 'crucible-hosted', server: '', hosted: true }, cs[0]]
+    expect(clusterReady(hs, 'crucible-hosted', true, false)).toBe(true)
+    expect(clusterReady(hs, 'kind-dev', true, false)).toBe(false)
+    expect(pickContext([hs[0]], null)).toBe('crucible-hosted')
+  })
   test('the page asks again while the agent is away, or a cluster lab has nothing usable to pick', () => {
     expect(keepAsking({ runtime: 'local', runtime_ready: false }, '')).toBe(true)
     expect(keepAsking({ runtime: 'local', runtime_ready: true }, '')).toBe(false)

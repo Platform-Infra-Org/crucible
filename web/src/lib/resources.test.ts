@@ -21,6 +21,8 @@ test('formatting', () => {
   expect(fmtCPU(500)).toBe('0.5 CPU')
   expect(fmtBytes(3221225472)).toBe('3 GiB')
   expect(fmtBytes(2.5 * 1024 ** 3)).toBe('2.5 GiB')
+  expect(fmtCPU(NaN)).toBe('—')
+  expect(fmtBytes(NaN)).toBe('—')
   expect(fmtBytes(512 * 1024 ** 2)).toBe('512 MiB')
 })
 

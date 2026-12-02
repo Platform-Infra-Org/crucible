@@ -23,7 +23,10 @@ can ask again within the hour without a new approval.
 ## The queue
 
 Each request shows who asked, the estimate and how it was worked out, who it is waiting for, the owning team's and the
-training's spend this month, the training's schedule, and the trainee's recent labs. A lab on Crucible's cluster also shows a **size panel**: what it asks for (CPU and memory reserved and limited, pods, storage) beside the most one lab may have, with *Over the limit* on any value past it, *Doesn't fit right now* when the cluster lacks room, and the room itself (reserved by labs, by Crucible, by the system, and free, each as "x of y", plus how many hosted labs are running). Add a note if you like, then
+training's spend this month, the training's schedule, and the trainee's recent labs. A lab on Crucible's cluster also shows a **size panel**: what it asks for (CPU and memory reserved and limited,
+pods, storage) beside the most one lab may have, with *Over the limit* on any value past it, *Doesn't fit right now*
+when the cluster lacks room, and the room itself (reserved by labs, by Crucible, by the system, and free, each as
+"x of y", plus how many hosted labs are running). Add a note if you like, then
 **Approve** or **Reject**. An approved lab starts at once; the trainee gets an email either way.
 
 You can't approve while labs are paused or the training's schedule window is closed.

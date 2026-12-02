@@ -15,8 +15,8 @@ export function quantity(s: string): number {
 
 const trim = (n: number) => String(Math.round(n * 100) / 100)
 
-export const fmtCPU = (milli: number) => `${trim(milli / 1000)} CPU`
-export const fmtBytes = (b: number) => (b >= 1024 ** 3 ? `${trim(b / 1024 ** 3)} GiB` : `${trim(b / 1024 ** 2)} MiB`)
+export const fmtCPU = (milli: number) => (Number.isFinite(milli) ? `${trim(milli / 1000)} CPU` : '—')
+export const fmtBytes = (b: number) => (!Number.isFinite(b) ? '—' : b >= 1024 ** 3 ? `${trim(b / 1024 ** 3)} GiB` : `${trim(b / 1024 ** 2)} MiB`)
 
 export type ResourceField = keyof ResourcesView
 

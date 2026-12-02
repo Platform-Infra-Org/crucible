@@ -28,3 +28,11 @@ test('over the account limit, the card says by how much and that only an admin c
   h = renderToStaticMarkup(<MemoryRouter><ApprovalsPage /></MemoryRouter>)
   expect(h).toContain('would pass a budget cap: approving is an audited admin override')
 })
+
+test('the size panel shows only when the request carries capacity', () => {
+  delete (a as { capacity?: unknown }).capacity
+  expect(renderToStaticMarkup(<MemoryRouter><ApprovalsPage /></MemoryRouter>)).not.toContain('Most per lab')
+  const r = { cpu: '1500m', memory: '3Gi', cpu_limit: '2', memory_limit: '4Gi', storage: '10Gi', pods: '8' }
+  Object.assign(a, { capacity: { requested: r, ceiling: r, fits: true, above_default: false, over_ceiling: false } })
+  expect(renderToStaticMarkup(<MemoryRouter><ApprovalsPage /></MemoryRouter>)).toContain('Most per lab')
+})

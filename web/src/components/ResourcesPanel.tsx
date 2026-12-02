@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import type { CapacityView, ResourcePair, ResourcesView } from '../types'
 import { fmtBytes, fmtCPU, overCeiling, quantity } from '../lib/resources'
 
@@ -10,8 +11,8 @@ function Meter({ label, used, total }: { label: string; used: ResourcePair; tota
     <>
       <dt>{label}</dt>
       <dd>
-        <meter aria-label={`${label}: CPU`} min={0} max={total.cpu_milli} value={used.cpu_milli} />{' '}
-        <meter aria-label={`${label}: memory`} min={0} max={total.memory_bytes} value={used.memory_bytes} /> {text}
+        {total.cpu_milli > 0 && <meter aria-label={`${label}: CPU`} min={0} max={total.cpu_milli} value={used.cpu_milli} />}{' '}
+        {total.memory_bytes > 0 && <meter aria-label={`${label}: memory`} min={0} max={total.memory_bytes} value={used.memory_bytes} />} {text}
       </dd>
     </>
   )
@@ -22,7 +23,7 @@ export function ResourcesPanel({ capacity: c, lobby }: { capacity: CapacityView;
   const over = overCeiling(c.requested, c.ceiling)
   const rows: [keyof ResourcesView, string, (s: string) => string][] = [
     ['cpu', 'CPU reserved', cpu], ['memory', 'Memory reserved', mem], ['cpu_limit', 'CPU limit', cpu],
-    ['memory_limit', 'Memory limit', mem], ['pods', 'Pods', (s) => s], ['storage', 'Storage', (s) => `${s} GiB`],
+    ['memory_limit', 'Memory limit', mem], ['pods', 'Pods', (s) => s], ['storage', 'Storage', mem],
   ]
   const k = c.cluster
   const where = lobby ? "On Crucible's cluster " : ''
@@ -30,18 +31,18 @@ export function ResourcesPanel({ capacity: c, lobby }: { capacity: CapacityView;
     <section className="panel resources" aria-label="Resources">
       <h5>Size on Crucible&apos;s cluster</h5>
       <div className="resources-grid">
-        <dl className="facts">
-          <dt><strong>Asks for</strong></dt><dd />
+        <div><h6>Asks for</h6>
+        <dl className="facts" aria-label="Asks for">
           {rows.map(([f, label, fmt]) => (
-            <div key={f} style={{ display: 'contents' }}>
+            <Fragment key={f}>
               <dt>{label}</dt><dd>{fmt(c.requested[f])}{over[f] && <strong className="warn"> · Over the limit</strong>}</dd>
-            </div>
+            </Fragment>
           ))}
-        </dl>
-        <dl className="facts">
-          <dt><strong>Most per lab</strong></dt><dd />
-          {rows.map(([f, label, fmt]) => <div key={f} style={{ display: 'contents' }}><dt>{label}</dt><dd>{fmt(c.ceiling[f])}</dd></div>)}
-        </dl>
+        </dl></div>
+        <div><h6>Most per lab</h6>
+        <dl className="facts" aria-label="Most per lab">
+          {rows.map(([f, label, fmt]) => <Fragment key={f}><dt>{label}</dt><dd>{fmt(c.ceiling[f])}</dd></div>)}
+        </dl></div>
       </div>
       {c.over_ceiling && <p className="warn">{where}this lab asks for more than the limit, so it would be refused.</p>}
       {!c.over_ceiling && c.above_default && <p className="warn">{lobby ? "On Crucible's cluster this lab waits for an approver." : 'Bigger than a default lab: it needs an approver.'}</p>}

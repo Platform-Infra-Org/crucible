@@ -3,13 +3,17 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { CapacityView } from '../types'
 import { ResourcesPanel } from './ResourcesPanel'
 
-const ceiling = { cpu: '2', memory: '4Gi', cpu_limit: '4', memory_limit: '8Gi', storage: '40', pods: '20' }
+const ceiling = { cpu: '2', memory: '4Gi', cpu_limit: '4', memory_limit: '8Gi', storage: '40Gi', pods: '20' }
 const base: CapacityView = { requested: { ...ceiling, cpu: '1500m', memory: '3Gi' }, ceiling, fits: true, above_default: false, over_ceiling: false }
 const gi = 1024 ** 3
 const cluster = {
   allocatable: { cpu_milli: 8000, memory_bytes: 16 * gi }, labs: { cpu_milli: 2000, memory_bytes: 4 * gi }, crucible: { cpu_milli: 500, memory_bytes: gi },
   system: { cpu_milli: 500, memory_bytes: gi }, free: { cpu_milli: 5000, memory_bytes: 10 * gi }, hosted_running: 2, hosted_max: 6,
 }
+
+test('storage reads as a size', () => {
+  expect(renderToStaticMarkup(<ResourcesPanel capacity={{ ...base, requested: { ...base.requested, storage: '10Gi' } }} />)).toContain('10 GiB')
+})
 
 test('asks for beside the most per lab, no cluster breakdown unless sent', () => {
   const h = renderToStaticMarkup(<ResourcesPanel capacity={base} />)

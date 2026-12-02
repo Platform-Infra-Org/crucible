@@ -21,7 +21,7 @@ tasks:
     check: { script: checks/02-login.sh }
     points: 1
     hints:
-      - text: "Point kubectl at your namespace first, then run `argocd login --core`. Without that, Argo CD looks in the wrong namespace."
+      - text: "Run `argocd login --core`. If you pointed kubectl at another namespace, point it back first: `kubectl config set-context --current --namespace $LAB_NAMESPACE`."
   - id: t3-app
     instructions: tasks/03-app.md
     check: { script: checks/03-app.sh }

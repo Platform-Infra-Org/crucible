@@ -71,7 +71,9 @@ Created by Crucible, in this order (the first four exactly as today's lab namesp
    Deployment; its pod is labelled `crucible.io/part=control` through the values, so it reaches the host API), and
    the kubeconfig secret `vc-vc`.
 8. **Toolbox pod** `lab` (container `toolbox`, the toolbox image, no service-account token, the IMDS guard, an
-   `emptyDir` at `/lab`, the secret `vc-vc` mounted read-only at `/vcluster`): env `KUBECONFIG=/vcluster/config`,
+   `emptyDir` at `/lab`, the secret `vc-vc` mounted read-only at `/vcluster`; at start it copies `/vcluster/config` to
+   `/tmp/kubeconfig` (mode 0600) with the current context's namespace set to `lab-<id>`, and is ready once that copy is
+   in place, so the trainee's kubectl config commands work as on their laptop): env `KUBECONFIG=/tmp/kubeconfig`,
    `LAB_NAMESPACE=lab-<id>`, `LAB_ID`, `LAB_RELEASES`, `CRUCIBLE_CONTEXT=crucible`, `HOME=/tmp`; runs as a non-root
    user, no privilege escalation, all capabilities dropped.
 

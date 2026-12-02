@@ -102,6 +102,14 @@ func TestHostedClusterLabOnKind(t *testing.T) {
 		run(t, true, "helm list -n "+ns+" --deployed -q | grep -qx forge")
 	})
 
+	t.Run("the trainee's kubeconfig is their own, pointed at the lab's namespace", func(t *testing.T) {
+		run(t, true, `test "$(kubectl config view --minify -o jsonpath='{..namespace}')" = `+ns+`
+test "$(stat -c %a "$KUBECONFIG")" = 600
+kubectl config set-context --current --namespace x >/dev/null
+test "$(kubectl config view --minify -o jsonpath='{..namespace}')" = x
+kubectl config set-context --current --namespace `+ns+` >/dev/null`)
+	})
+
 	t.Run("cluster-admin inside the vCluster only", func(t *testing.T) {
 		run(t, true, `kubectl create namespace scratch
 kubectl apply -f - <<'EOF'

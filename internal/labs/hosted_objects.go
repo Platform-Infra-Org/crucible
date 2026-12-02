@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	HostedContext    = "crucible-hosted" // the cluster context a hosted lab runs under
-	toolboxContainer = "toolbox"
-	installerName    = "vcluster-installer"
-	controlLabel     = "crucible.io/part" // value "control": pods that may reach the host API
+	HostedContext     = "crucible-hosted" // the cluster context a hosted lab runs under
+	toolboxContainer  = "toolbox"
+	installerName     = "vcluster-installer"
+	controlLabel      = "crucible.io/part" // value "control": pods that may reach the host API
+	toolboxKubeconfig = "/tmp/kubeconfig"  // the trainee's copy of the vCluster's kubeconfig
 )
 
 type hostedObjects struct {
@@ -71,6 +72,9 @@ func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases stri
 		}},
 	}}
 
+	// The vCluster's kubeconfig is a read-only secret with no namespace. The trainee gets a copy of their own, as on
+	// their laptop: writable, pointed at the lab's namespace. Ready once it is in place.
+	kubeconfigCmd := fmt.Sprintf(`umask 077 && cp /vcluster/config %[1]s.new && KUBECONFIG=%[1]s.new kubectl config set-context --current --namespace %[2]s >/dev/null && mv %[1]s.new %[1]s && exec sleep infinity`, toolboxKubeconfig, ns)
 	toolbox := &corev1.Pod{ObjectMeta: meta(labPod), Spec: corev1.PodSpec{
 		RestartPolicy:                corev1.RestartPolicyNever,
 		AutomountServiceAccountToken: ptr.To(false),
@@ -78,9 +82,11 @@ func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases stri
 		InitContainers:               []corev1.Container{imdsGuardContainer()},
 		SecurityContext:              &corev1.PodSecurityContext{FSGroup: ptr.To(int64(65532))},
 		Containers: []corev1.Container{{
-			Name: toolboxContainer, Image: toolboxImage, Command: []string{"sleep", "infinity"},
+			Name: toolboxContainer, Image: toolboxImage, Command: []string{"sh", "-c", kubeconfigCmd},
+			ReadinessProbe: &corev1.Probe{PeriodSeconds: 1,
+				ProbeHandler: corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{"test", "-s", toolboxKubeconfig}}}},
 			Env: []corev1.EnvVar{
-				{Name: "KUBECONFIG", Value: "/vcluster/config"},
+				{Name: "KUBECONFIG", Value: toolboxKubeconfig},
 				{Name: "LAB_NAMESPACE", Value: ns},
 				{Name: "LAB_ID", Value: id},
 				{Name: "LAB_RELEASES", Value: releases},

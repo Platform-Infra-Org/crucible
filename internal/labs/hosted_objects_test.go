@@ -122,7 +122,7 @@ func TestHostedToolbox(t *testing.T) {
 	for _, e := range c.Env {
 		env[e.Name] = e.Value
 	}
-	for k, v := range map[string]string{"KUBECONFIG": "/vcluster/config", "LAB_NAMESPACE": "lab-0123456789ab", "LAB_ID": "0123456789ab",
+	for k, v := range map[string]string{"KUBECONFIG": "/tmp/kubeconfig", "LAB_NAMESPACE": "lab-0123456789ab", "LAB_ID": "0123456789ab",
 		"LAB_RELEASES": "web db", "CRUCIBLE_CONTEXT": "crucible", "HOME": "/tmp"} {
 		if env[k] != v {
 			t.Errorf("env %s = %q, want %q", k, env[k], v)
@@ -137,8 +137,11 @@ func TestHostedToolbox(t *testing.T) {
 		secret = secret || (v.Secret != nil && v.Secret.SecretName == "vc-vc" && v.Name == mounts["/vcluster"].Name)
 		empty = empty || (v.EmptyDir != nil && v.Name == mounts["/lab"].Name)
 	}
+	// The trainee's own kubeconfig: a 0600 copy pointed at the lab's namespace, in place before the pod is ready.
+	cmd := "umask 077 && cp /vcluster/config /tmp/kubeconfig.new && KUBECONFIG=/tmp/kubeconfig.new kubectl config set-context --current --namespace lab-0123456789ab >/dev/null && mv /tmp/kubeconfig.new /tmp/kubeconfig && exec sleep infinity"
 	if c.Name != toolboxContainer || c.Image != "toolbox:1" || !secret || !empty || !mounts["/vcluster"].ReadOnly ||
-		!reflect.DeepEqual(c.Command, []string{"sleep", "infinity"}) {
+		!reflect.DeepEqual(c.Command, []string{"sh", "-c", cmd}) || c.ReadinessProbe == nil ||
+		!reflect.DeepEqual(c.ReadinessProbe.Exec.Command, []string{"test", "-s", "/tmp/kubeconfig"}) {
 		t.Errorf("toolbox container = %+v volumes %+v", c, p.Spec.Volumes)
 	}
 	sc := c.SecurityContext

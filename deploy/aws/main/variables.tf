@@ -234,6 +234,16 @@ variable "hosted_cluster_labs" {
   description = "Cluster labs on Crucible's own cluster: a vCluster per lab on the node, for trainees without a laptop agent. Needs the toolbox image (the release's, or toolbox_image) and the node's firewall to allow the hosts in docs/runbooks/aws.md."
 }
 
+variable "hosted_cluster_max_labs" {
+  type        = number
+  default     = 3
+  description = "At most this many hosted cluster labs run at once; a start past it is refused. Each lab requests about 3 GiB, so the default t3a.xlarge (16 GiB) fits 3 beside Crucible."
+  validation {
+    condition     = var.hosted_cluster_max_labs >= 1 && floor(var.hosted_cluster_max_labs) == var.hosted_cluster_max_labs
+    error_message = "hosted_cluster_max_labs must be a positive whole number."
+  }
+}
+
 # Email (optional). Without smtp_addr Crucible sends no email; Slack/Teams webhooks still work.
 variable "smtp_addr" {
   type        = string

@@ -293,7 +293,7 @@ run "hosted_cluster_labs_off_by_default" {
   command = plan
 
   assert {
-    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = false }
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = false, maxLabs = 3 }
     error_message = "cluster labs on Crucible's cluster stay off unless hosted_cluster_labs is set"
   }
 }
@@ -301,12 +301,29 @@ run "hosted_cluster_labs_off_by_default" {
 run "hosted_cluster_labs_reach_helm" {
   command = plan
   variables {
-    hosted_cluster_labs = true
+    hosted_cluster_labs     = true
+    hosted_cluster_max_labs = 5
   }
   assert {
-    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = true }
-    error_message = "hosted_cluster_labs must reach the helm values deploy.sh passes (hostedClusterLabs.enabled)"
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = true, maxLabs = 5 }
+    error_message = "hosted_cluster_labs and hosted_cluster_max_labs must reach the helm values deploy.sh passes (hostedClusterLabs)"
   }
+}
+
+run "hosted_cluster_max_labs_must_be_a_positive_whole_number" {
+  command = plan
+  variables {
+    hosted_cluster_max_labs = 0
+  }
+  expect_failures = [var.hosted_cluster_max_labs]
+}
+
+run "hosted_cluster_max_labs_must_be_whole" {
+  command = plan
+  variables {
+    hosted_cluster_max_labs = 2.5
+  }
+  expect_failures = [var.hosted_cluster_max_labs]
 }
 
 run "toolbox_image_must_be_pinned_by_digest" {

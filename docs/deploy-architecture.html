@@ -1219,13 +1219,14 @@ body { margin: 0; }
     </div>
     <div class="cols">
       <div><h3>Who holds which rights</h3><ul>
-        <li><b>Crucible</b> (<code>crucible-labs</code>) gains only: create service accounts and role bindings, and <code>bind</code> on <code>crucible-vcluster</code>, plus reading the one endpoint <code>default/kubernetes</code>. The admission policy <code>crucible-labs-only</code> lets it create a service account only named <code>vcluster-installer</code>, and a role binding only named <code>vcluster-installer</code>, pointing at <code>crucible-vcluster</code>, for that namespace's <code>vcluster-installer</code> alone, always in a <code>lab-*</code> namespace.</li>
+        <li><b>Crucible</b> (<code>crucible-labs</code>) gains only: create service accounts and role bindings, and <code>bind</code> on <code>crucible-vcluster</code>, plus reading the one endpoint <code>default/kubernetes</code>. The admission policy <code>crucible-labs-only</code> lets it create a service account only named <code>vcluster-installer</code>, and a role binding only named <code>vcluster-installer</code>, pointing at <code>crucible-vcluster</code>, for that namespace's <code>vcluster-installer</code> alone, always in a <code>lab-*</code> namespace (never <code>crucible-estimates</code>).</li>
+        <li><b>A caveat on secrets.</b> In a <code>lab-*</code> namespace Crucible can run a pod as the installer, so it could read that namespace's Secrets: its own lab's, nothing else. "Crucible never reads a secret" means Crucible's own code never does.</li>
         <li><b>The installer</b> holds <code>crucible-vcluster</code> in its namespace: the vCluster chart's own Role rules and what Helm needs to install it. RBAC lets it pass on only rights it holds, so the vCluster gets no more.</li>
         <li><b>The vCluster</b> runs pods in its namespace for the trainee's workloads, under the namespace's quota, limits and policies.</li>
       </ul></div>
       <div><h3>The label guard</h3><p>The label <code>crucible.io/part</code> is what opens the Kubernetes API to a pod. The
         admission policy <code>crucible-lab-control-label</code> applies to everyone: in a <code>lab-*</code> namespace only
-        Crucible (the installer) and the ReplicaSet controller (the vCluster's Deployment) may create a pod carrying it or add
+        Crucible (on the installer pod) and the ReplicaSet controller (the vCluster's Deployment) may create a pod carrying it or add
         it to one. Anyone else may only leave it as it was. A trainee's pod synced out of the vCluster is refused with
         <i>only Crucible may mark a lab pod as part of the lab's control plane</i>.</p></div>
       <div><h3>Room on the node</h3><p>Each lab may request up to 1.5 CPU and 3 GiB. On the default <code>t3a.xlarge</code>

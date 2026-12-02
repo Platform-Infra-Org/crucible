@@ -185,7 +185,7 @@ named RoleBinding crucible-api-endpoint | grep -q 'kind: ServiceAccount, name: c
 only=$(named ValidatingAdmissionPolicy crucible-labs-only)
 for want in 'operations: \[CREATE\], resources: \[serviceaccounts\]' \
   'apiGroups: \[rbac.authorization.k8s.io\], apiVersions: \[v1\], operations: \[CREATE\], resources: \[rolebindings\]' \
-  "request.resource.resource != 'serviceaccounts' || object.metadata.name == 'vcluster-installer'" \
+  "request.resource.resource != 'serviceaccounts' || (request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer')" \
   "object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'crucible-vcluster'" \
   "size(object.subjects) == 1" "object.subjects\[0\].kind == 'ServiceAccount'" "object.subjects\[0\].name == 'vcluster-installer'" \
   "object.subjects\[0\].namespace == request.namespace"; do
@@ -199,6 +199,13 @@ for want in 'operations: \[CREATE, UPDATE\], resources: \[pods, "pods/\*"\]' "re
   grep -q -- "$want" <<<"$guard" || { echo "crucible-lab-control-label: missing $want"; exit 1; }
 done
 if grep -q 'matchConditions' <<<"$guard" && grep -q 'crucible-api-only' <<<"$guard"; then echo "the label guard applies to everyone, not only Crucible"; exit 1; fi
+# With aws labs on, the shared namespace rule also admits crucible-estimates: the installer's account and binding must
+# still land only in lab-* namespaces, or Crucible could run a pod there as the installer and read the plan secrets.
+both=$(helm template t "$chart" $aws --set hostedClusterLabs.enabled=true --set toolboxImage=x@sha256:y --show-only templates/rbac.yaml)
+for want in "request.resource.resource != 'serviceaccounts' || (request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer')" \
+  "(request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer' &&"; do
+  grep -q -- "$want" <<<"$both" || { echo "aws and hosted labs: the installer's account and binding only in lab-* namespaces: missing $want"; exit 1; }
+done
 named ValidatingAdmissionPolicyBinding crucible-lab-control-label | grep -q 'validationActions: \[Deny\]' || { echo "missing: the label guard's binding"; exit 1; }
 if err=$(helm template t "$chart" $base --set hostedClusterLabs.enabled=true 2>&1 >/dev/null); then echo "hosted cluster labs need toolboxImage"; exit 1; fi
 grep -q 'hostedClusterLabs.enabled needs' <<<"$err" || { echo "hosted without toolboxImage failed, but not by the guard"; exit 1; }

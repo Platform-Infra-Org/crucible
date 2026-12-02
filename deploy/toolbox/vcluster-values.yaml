@@ -3,7 +3,7 @@
 controlPlane:
   statefulSet:
     image: { registry: ghcr.io, repository: loft-sh/vcluster-oss }
-    persistence: { volumeClaim: { enabled: false } }
+    persistence: { volumeClaim: { enabled: false } }   # keep off: it makes the chart a StatefulSet, and the label guard admits only the ReplicaSet controller
     pods: { labels: { crucible.io/part: control } }
     resources:
       limits: { memory: 1Gi, ephemeral-storage: 4Gi }

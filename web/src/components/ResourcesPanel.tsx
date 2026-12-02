@@ -41,7 +41,7 @@ export function ResourcesPanel({ capacity: c, lobby }: { capacity: CapacityView;
         </dl></div>
         <div><h6>Most per lab</h6>
         <dl className="facts" aria-label="Most per lab">
-          {rows.map(([f, label, fmt]) => <Fragment key={f}><dt>{label}</dt><dd>{fmt(c.ceiling[f])}</dd></div>)}
+          {rows.map(([f, label, fmt]) => <Fragment key={f}><dt>{label}</dt><dd>{fmt(c.ceiling[f])}</dd></Fragment>)}
         </dl></div>
       </div>
       {c.over_ceiling && <p className="warn">{where}this lab asks for more than the limit, so it would be refused.</p>}

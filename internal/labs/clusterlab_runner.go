@@ -14,6 +14,18 @@ type ClusterLabRunner struct {
 	Agent  AgentClusterRunner
 	Hosted *HostedClusterRunner // nil: Crucible's cluster isn't offered
 	Kube   *ClusterRunner       // the lab cluster, when there is one: ends hosted labs even after hosted is switched off
+	// MaxHosted is how many hosted labs may run at once (CRUCIBLE_HOSTED_CLUSTER_MAX_LABS); 0 means DefaultMaxHosted.
+	MaxHosted int
+}
+
+// DefaultMaxHosted: about 3 GiB of requests per lab fits three beside Crucible on the default 16 GiB node.
+const DefaultMaxHosted = 3
+
+func (c ClusterLabRunner) maxHosted() int {
+	if c.MaxHosted > 0 {
+		return c.MaxHosted
+	}
+	return DefaultMaxHosted
 }
 
 var _ Runner = ClusterLabRunner{}

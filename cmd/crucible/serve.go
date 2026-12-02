@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -262,6 +263,12 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if cr != nil && cr.Hosted != nil {
+		if cr.MaxHosted, err = hostedMaxLabs(os.Getenv("CRUCIBLE_HOSTED_CLUSTER_MAX_LABS")); err != nil {
+			return err
+		}
+		slog.Info("hosted cluster labs: at most this many run at once", "max", cr.MaxHosted)
+	}
 	if cr != nil {
 		runners["cluster"], estimators["cluster"] = *cr, labs.FixedRates{} // free: the trainee's cluster, or Crucible's fixed node
 	}
@@ -498,6 +505,18 @@ func commaList(s string) []string {
 		}
 	}
 	return out
+}
+
+// hostedMaxLabs reads CRUCIBLE_HOSTED_CLUSTER_MAX_LABS: unset is the default.
+func hostedMaxLabs(v string) (int, error) {
+	if v == "" {
+		return labs.DefaultMaxHosted, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return 0, errors.New("CRUCIBLE_HOSTED_CLUSTER_MAX_LABS must be a positive whole number")
+	}
+	return n, nil
 }
 
 // clusterLabRunner: cluster labs run on trainees' own clusters when a toolbox image is set, and also on Crucible's

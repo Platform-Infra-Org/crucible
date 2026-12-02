@@ -223,3 +223,16 @@ func TestHostedClusterLabsNeedToolboxAndLabCluster(t *testing.T) {
 		t.Fatalf("hosted on: %+v %v", cr, err)
 	}
 }
+
+func TestHostedMaxLabs(t *testing.T) {
+	for in, want := range map[string]int{"": 3, "1": 1, "7": 7} {
+		if n, err := hostedMaxLabs(in); err != nil || n != want {
+			t.Errorf("%q: %d %v", in, n, err)
+		}
+	}
+	for _, bad := range []string{"0", "-2", "2.5", "three", " 3"} {
+		if _, err := hostedMaxLabs(bad); err == nil || err.Error() != "CRUCIBLE_HOSTED_CLUSTER_MAX_LABS must be a positive whole number" {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

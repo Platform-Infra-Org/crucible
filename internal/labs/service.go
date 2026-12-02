@@ -713,7 +713,11 @@ func (s *Service) recentlyApproved(ctx context.Context, userID int64, team, trai
 }
 
 func (s *Service) insert(ctx context.Context, in *Instance) error {
-	_, err := s.DB.Exec(ctx, `INSERT INTO lab_instances (id, user_id, team, training, module, sha, runtime, state,
+	return insertInstance(ctx, s.DB, in)
+}
+
+func insertInstance(ctx context.Context, db audit.Execer, in *Instance) error {
+	_, err := db.Exec(ctx, `INSERT INTO lab_instances (id, user_id, team, training, module, sha, runtime, state,
 		created_at, last_activity_at, ttl_s, idle_timeout_s, idle_warning_s, max_extension_s,
 		hourly_usd, estimate_usd, tier, over_cap, cap_reason, escalate_at, cluster_context)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
@@ -785,7 +789,11 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 		at := escalateAt(st.Platform, team, training, now)
 		inst.EscalateAt = &at
 	}
-	err = s.insert(ctx, inst)
+	if cl, ok := r.(ClusterLabRunner); ok && inst.ClusterContext == HostedContext {
+		err = s.insertHosted(ctx, inst, cl.maxHosted())
+	} else {
+		err = s.insert(ctx, inst)
+	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // a concurrent Start won the race
 		existing, err := s.active(ctx, u.ID, team, training, module)
@@ -810,6 +818,32 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 		s.notifyRequest(ctx, st.Platform, inst, u.Email, notify.LabPending)
 	}
 	return s.view(ctx, inst)
+}
+
+// insertHosted inserts a lab on Crucible's cluster unless max of them already hold a slot there (spec 2026-12-01,
+// Decisions: cluster capacity). The lock makes the count and the insert one step, so two starts can't share the last
+// slot. A lab waiting for approval or still being removed holds its slot.
+func (s *Service) insertHosted(ctx context.Context, in *Instance, max int) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('crucible:hosted-labs'))`); err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM lab_instances WHERE runtime = 'cluster' AND cluster_context = $1
+		AND state NOT IN ('destroyed', 'failed', 'rejected', 'expired')`, HostedContext).Scan(&n); err != nil {
+		return err
+	}
+	if n >= max {
+		return apperr.Wrap(apperr.Conflict, fmt.Sprintf("Crucible's cluster is full right now (%d labs running). Try again later, or pick a cluster of your own.", n))
+	}
+	if err := insertInstance(ctx, tx, in); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // runner is the one way to reach a runtime: a row can outlive its runtime (cluster labs switched off after rows exist).

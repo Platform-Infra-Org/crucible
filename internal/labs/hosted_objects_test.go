@@ -101,7 +101,7 @@ func TestHostedNamespaceAndInstaller(t *testing.T) {
 		t.Errorf("installer pod = %+v", p.Spec)
 	}
 	c := p.Spec.Containers[0]
-	cmd := `helm upgrade --install vc "$VCLUSTER_CHART" -n lab-0123456789ab -f /opt/crucible/vcluster/values.yaml --set exportKubeConfig.server=https://vc.lab-0123456789ab.svc:443 --wait --timeout 5m`
+	cmd := `helm upgrade --install vc "$VCLUSTER_CHART" -n lab-0123456789ab -f /opt/crucible/vcluster/values.yaml --set exportKubeConfig.server=https://vc.lab-0123456789ab:443 --wait --timeout 5m`
 	if c.Image != "toolbox:1" || !reflect.DeepEqual(c.Command, []string{"sh", "-c", cmd}) ||
 		c.TerminationMessagePolicy != corev1.TerminationMessageFallbackToLogsOnError {
 		t.Errorf("installer container = %+v", c)

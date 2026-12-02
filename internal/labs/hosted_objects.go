@@ -57,7 +57,8 @@ func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases stri
 
 	installerMeta := meta(installerName)
 	installerMeta.Labels[controlLabel] = "control"
-	installCmd := fmt.Sprintf(`helm upgrade --install vc "$VCLUSTER_CHART" -n %s -f /opt/crucible/vcluster/values.yaml --set exportKubeConfig.server=https://vc.%s.svc:443 --wait --timeout 5m`, ns, ns)
+	// The kubeconfig names the service as vc.<ns>: the vCluster's certificate covers vc and vc.<ns>, not vc.<ns>.svc.
+	installCmd := fmt.Sprintf(`helm upgrade --install vc "$VCLUSTER_CHART" -n %s -f /opt/crucible/vcluster/values.yaml --set exportKubeConfig.server=https://vc.%s:443 --wait --timeout 5m`, ns, ns)
 	installer := &corev1.Pod{ObjectMeta: installerMeta, Spec: corev1.PodSpec{
 		ServiceAccountName:    installerName,
 		RestartPolicy:         corev1.RestartPolicyNever,

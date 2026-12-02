@@ -59,7 +59,7 @@ Created by Crucible, in this order (the first four exactly as today's lab namesp
 6. **Installer pod** `vcluster-installer` (label `crucible.io/part=control`, service account `vcluster-installer`,
    the IMDS guard init container, restartPolicy Never, `activeDeadlineSeconds: 600`): the toolbox image runs
    `helm upgrade --install vc /opt/crucible/vcluster/vcluster-<ver>.tgz -n lab-<id> -f
-   /opt/crucible/vcluster/values.yaml --set exportKubeConfig.server=https://vc.lab-<id>.svc:443 --wait --timeout 5m`.
+   /opt/crucible/vcluster/values.yaml --set exportKubeConfig.server=https://vc.lab-<id>:443 --wait --timeout 5m`.
    Crucible waits for it with `waitDone`; a failure ends provisioning with its log tail.
 7. The **chart's own objects** (made by the installer): service accounts `vc-vc` and `vc-workload-vc`, the config
    secret, Role and RoleBinding `vc-vc`, service `vc`, Deployment `vc` (no persistence makes the chart use a

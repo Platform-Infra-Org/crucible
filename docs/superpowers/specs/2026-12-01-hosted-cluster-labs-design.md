@@ -167,7 +167,55 @@ platform seed (the e2e suites stay as they are).
   CRD from the lab; `Destroy` leaves no namespace.
 - Renovate: `npx renovate-config-validator` passes for both configs.
 
+## 9. Lab sizes, capacity and approval (owner's request, 2026-12-02)
+
+**Authors choose a size.** A cluster lab may set `cluster.resources` in `lab.yaml`; anything left out takes the
+default, which is today's hosted quota:
+
+```yaml
+cluster:
+  resources:
+    cpu: 1500m          # reserved for the lab (quota requests.cpu)       default 1500m
+    memory: 3Gi         # reserved (requests.memory)                       default 3Gi
+    cpu_limit: "8"      # most it may burst to (limits.cpu)                default 8
+    memory_limit: 8Gi   # (limits.memory)                                  default 8Gi
+    pods: 40            # pods in the lab, the vCluster's own included     default 40
+    storage: 10Gi       # volumes (requests.storage)                       default 10Gi
+```
+
+`crucible lint` checks each value is a valid Kubernetes quantity, positive, a reservation no larger than its limit,
+and `pods` between 1 and 200. The block only sizes hosted labs; on a trainee's own cluster it is ignored (the
+namespace there has no quota, as today). The quota of a hosted lab uses the lab's size; the zeroes for
+`LoadBalancer`/`NodePort` and the other fixed entries stay.
+
+**What the cluster allows.** The operator sets a per-lab ceiling, `hostedClusterLabs.maxLab` (Terraform
+`hosted_cluster_max_lab`), default `cpu 4, memory 8Gi, cpu_limit 16, memory_limit 16Gi, pods 100, storage 50Gi`.
+Crucible's view of the cluster, read at the moment it is needed:
+
+- **Allocatable:** the sum of `status.allocatable` over Ready, schedulable nodes.
+- **Reserved by labs:** the sum of `spec.hard` requests of every ResourceQuota in `lab-*` namespaces (hosted labs and
+  AWS lab workspaces alike).
+- **Reserved by Crucible:** the sum of the requests of the pods in Crucible's own namespace.
+- **System reserve:** `hostedClusterLabs.systemReserve`, default `cpu 500m, memory 1Gi` (k3s's own pods).
+- **Free** = allocatable − the three above.
+
+**Refusals**, each in plain words naming the value: a lab above the ceiling in any value is refused at start
+(*This lab asks for 12Gi of memory; Crucible's cluster allows at most 8Gi per lab. Tell the training's editors.*); a
+lab whose reservation does not fit what is free is refused (*Crucible's cluster doesn't have room for this lab right
+now: it needs 3 CPU and 6Gi of memory, and 1.2 CPU and 2.5Gi are free. Try again later, or pick a cluster of your
+own.*), and so is a start past `maxLabs`. The fit is checked again when an approved lab starts provisioning.
+
+**Approval.** A hosted lab of the default size or smaller starts at once (it costs $0). A larger one waits for an
+approver (tier `approver`, routed as today; a higher tier from other rules wins). The approver's request card and
+the lab's lobby show a **Resources** panel: what the lab asks for (reservation and limits, pods, storage) beside the
+per-lab ceiling, and the cluster now: allocatable, reserved by labs, by Crucible and by the system, free, as meters,
+plus *N of M hosted labs running*. The trainee's lobby shows the lab's size against the ceiling and whether it fits
+now.
+
+**Rights.** Crucible's service account gains read-only `list` on `nodes` and on `resourcequotas` (cluster-wide;
+neither holds secrets) and `list` on `pods` in its own namespace only. No write rights change.
+
 ## Out of scope
 
 The Argo CD UI in the browser, autoscaled worker nodes and a price per hour, hosted labs sleeping with the platform,
-per-lab resource sizes in `lab.yaml`.
+

@@ -35,6 +35,7 @@ clusterLabs:
   iUnderstandPrivilegedLabsAreUnsafe: false  # must also be true to render unsafePrivileged
 hostedClusterLabs:
   enabled: false           # cluster labs on Crucible's own cluster, a vCluster per lab in lab-<id>; needs clusterLabs.enabled and toolboxImage (docs/runbooks/aws.md)
+  maxLabs: 3               # at most this many hosted labs at once; about 3 GiB of requests each (docs/aws-deploy.html)
 awsLabs:
   enabled: false            # runtime: aws labs; needs clusterLabs.enabled and the deploy/aws/labs stack (docs/runbooks/aws.md)
   dryRun: false             # CRUCIBLE_AWS_LABS=dryrun: no AWS, a fake lab account, role ARNs not needed. Development only

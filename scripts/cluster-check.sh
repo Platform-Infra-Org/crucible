@@ -35,12 +35,12 @@ docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/cluster.ym
 echo "== kind cluster"
 kind get clusters 2>/dev/null | grep -qx "$name" || kind create cluster --name "$name" --image "${KIND_NODE_IMAGE:-kindest/node:v1.34.11}" --wait 180s
 
-echo "== crucible service account, RBAC and admission policy from the chart"
+echo "== crucible service account, RBAC, admission policy and priority class from the chart"
 kubectl --context "$ctx" create namespace crucible --dry-run=client -o yaml | kubectl --context "$ctx" apply -f -
 render() { # $1 = true for the dev (privileged) policy, false for the production policy (baseline PSA required)
   helm template crucible deploy/helm/crucible -n crucible --set clusterLabs.unsafePrivileged="$1" \
     --set clusterLabs.iUnderstandPrivilegedLabsAreUnsafe="$1" \
-    --set backup.bucket=unused --set backup.region=unused --set oidc.issuer=https://unused --show-only templates/rbac.yaml \
+    --set backup.bucket=unused --set backup.region=unused --set oidc.issuer=https://unused --show-only templates/rbac.yaml --show-only templates/priorityclass.yaml \
     --set awsLabs.enabled=true --set awsLabs.labRoleArn=unused --set awsLabs.opsRoleArn=unused --set awsLabs.stateBucket=unused \
     --set awsLabs.planRoleArn=unused --set awsLabs.exportBucket=unused --set awsLabs.exportName=unused \
     --set clusterLabs.enabled=true --set hostedClusterLabs.enabled=true --set toolboxImage=crucible-toolbox:e2e \

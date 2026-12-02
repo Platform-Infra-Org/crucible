@@ -72,6 +72,16 @@ done
 all=$(helm template t "$chart" $base --set awsLabs.enabled=true --set awsLabs.dryRun=true --set-string labs.sleepSchedule="0 19 * * 0-4" \
   --set hostedClusterLabs.enabled=true --set toolboxImage=x@sha256:y)
 [ "$(grep -c 'hostNetwork:' <<<"$all")" = 2 ] || { echo "only the API and the backup job may use hostNetwork"; exit 1; }
+# Crucible's own pods schedule ahead of labs (spec 2026-12-01, Decisions: cluster capacity); nothing else uses the class.
+pc=$(helm template t "$chart" $base --show-only templates/priorityclass.yaml)
+for want in 'kind: PriorityClass' 'name: crucible-platform' 'value: 1000000' 'globalDefault: false' 'description: "Crucible itself: schedules ahead of labs"'; do
+  grep -q -- "$want" <<<"$pc" || { echo "priority class: missing $want"; exit 1; }
+done
+for t in crucible postgres backup; do
+  grep -q 'priorityClassName: crucible-platform' <<<"$(helm template t "$chart" $base --show-only "templates/$t.yaml")" ||
+    { echo "$t: must run at priority crucible-platform"; exit 1; }
+done
+[ "$(grep -c 'priorityClassName:' <<<"$all")" = 3 ] || { echo "only the API, Postgres and the backup job run at crucible-platform"; exit 1; }
 need 'CRUCIBLE_BLOB_BUCKET, value: "b"'                    # uploads go to the data bucket, not the emptyDir
 need 'CRUCIBLE_BLOB_REGION, value: "eu-west-1"'
 # AWS labs (M6): off by default; when on, Crucible may write the credentials secret but never read any secret.
@@ -163,12 +173,15 @@ if helm template t "$chart" $aws --set clusterLabs.enabled=false >/dev/null 2>&1
 if helm template t "$chart" $base --set awsLabs.enabled=true >/dev/null 2>&1; then echo "aws labs need the lab account's role ARNs"; exit 1; fi
 # Hosted cluster labs: a vCluster per lab in lab-<id> on Crucible's cluster. Off by default; when on, Crucible may create
 # only the installer's account and its binding to crucible-vcluster, and only Crucible marks a pod as the control plane.
-if grep -qE 'CRUCIBLE_HOSTED_CLUSTER_LABS|crucible-vcluster|crucible-lab-control-label|crucible-lab-installer-binding|serviceaccounts|endpoints' <<<"$out"; then
+if grep -qE 'CRUCIBLE_HOSTED_CLUSTER_LABS|CRUCIBLE_HOSTED_CLUSTER_MAX_LABS|crucible-vcluster|crucible-lab-control-label|crucible-lab-installer-binding|serviceaccounts|endpoints' <<<"$out"; then
   echo "hosted cluster labs must be opt-in"; exit 1
 fi
 hosted="$base --set hostedClusterLabs.enabled=true --set toolboxImage=x@sha256:y"
 hout=$(helm template t "$chart" $hosted)
 grep -q 'name: CRUCIBLE_HOSTED_CLUSTER_LABS, value: "1"' <<<"$hout" || { echo "missing: CRUCIBLE_HOSTED_CLUSTER_LABS"; exit 1; }
+grep -q 'name: CRUCIBLE_HOSTED_CLUSTER_MAX_LABS, value: "3"' <<<"$hout" || { echo "missing: CRUCIBLE_HOSTED_CLUSTER_MAX_LABS, default 3"; exit 1; }
+grep -q 'name: CRUCIBLE_HOSTED_CLUSTER_MAX_LABS, value: "5"' <<<"$(helm template t "$chart" $hosted --set hostedClusterLabs.maxLabs=5)" ||
+  { echo "hostedClusterLabs.maxLabs must reach the API"; exit 1; }
 hrbac=$(helm template t "$chart" $hosted --show-only templates/rbac.yaml)
 named() { awk -v k="kind: $1\n" -v n="[{ ]name: $2[ ,}\n]" 'BEGIN{RS="\n---\n"} index($0, k) && $0 ~ n' <<<"$hrbac"; }   # one rendered object
 vc=$(named ClusterRole crucible-vcluster)

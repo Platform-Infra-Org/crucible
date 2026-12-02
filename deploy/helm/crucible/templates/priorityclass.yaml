@@ -1,0 +1,7 @@
+# Crucible's own pods (API, Postgres, backup) schedule ahead of labs and may preempt them; lab pods keep the default 0.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata: { name: crucible-platform }
+value: 1000000
+globalDefault: false
+description: "Crucible itself: schedules ahead of labs"

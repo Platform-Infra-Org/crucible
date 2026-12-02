@@ -1,0 +1,6 @@
+id: forge-argo
+title: "Forge Argo: GitOps with Argo CD"
+description: Let git say what runs on the cluster, and watch Argo CD hold it there.
+maintainers: [senior@crucible.local]
+progression: linear
+modules: [01-gitops]

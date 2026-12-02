@@ -1,0 +1,8 @@
+# Values for the argo-cd dependency. Only what the lab needs: no sign-in broker, no notifications, no ApplicationSets.
+argo-cd:
+  dex:
+    enabled: false
+  notifications:
+    enabled: false
+  applicationSet:
+    replicas: 0

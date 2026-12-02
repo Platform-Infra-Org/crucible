@@ -188,3 +188,10 @@ func TestHostedQuotaFollowsLabSize(t *testing.T) {
 		t.Fatalf("no block gives defaults: %+v", d)
 	}
 }
+
+func TestResourcesOfNoBlockIsDefault(t *testing.T) {
+	got, want := ResourcesOf(&content.Lab{Cluster: &content.ClusterLab{}}), DefaultResources()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}

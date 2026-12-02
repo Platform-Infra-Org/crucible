@@ -14,8 +14,8 @@ type Resources struct {
 
 // DefaultResources is the size of a lab that sets none.
 func DefaultResources() Resources {
-	q := resource.MustParse
-	return Resources{CPU: q("1500m"), Memory: q("3Gi"), CPULimit: q("8"), MemoryLimit: q("8Gi"), Storage: q("10Gi"), Pods: 40}
+	d := func(k string) resource.Quantity { return resource.MustParse(content.DefaultLabResources[k]) }
+	return Resources{CPU: d("cpu"), Memory: d("memory"), CPULimit: d("cpu_limit"), MemoryLimit: d("memory_limit"), Storage: d("storage"), Pods: content.DefaultLabPods}
 }
 
 // ResourcesOf is the lab's chosen size; anything it leaves out takes the default. Lint has checked the values; an

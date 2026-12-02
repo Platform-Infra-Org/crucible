@@ -204,6 +204,16 @@ type LabResources struct {
 	Pods        *int   `yaml:"pods"`
 }
 
+// DefaultLabResources are the sizes a lab gets for any field it leaves out (pods: DefaultLabPods).
+var DefaultLabResources = map[string]string{"cpu": "1500m", "memory": "3Gi", "cpu_limit": "8", "memory_limit": "8Gi", "storage": "10Gi"}
+
+// DefaultLabPods is the pod count of a lab that sets none.
+const DefaultLabPods = 40
+
+func (r *LabResources) field(name string) string {
+	return map[string]string{"cpu": r.CPU, "memory": r.Memory, "cpu_limit": r.CPULimit, "memory_limit": r.MemoryLimit, "storage": r.Storage}[name]
+}
+
 // MaxLabPods is the most pods a lab may ask for.
 const MaxLabPods = 200
 

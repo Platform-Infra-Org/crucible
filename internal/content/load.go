@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"k8s.io/apimachinery/pkg/api/resource"
 	"maps"
 	"math"
 	"net/url"
@@ -24,6 +23,7 @@ import (
 	hcljson "github.com/hashicorp/hcl/v2/json"
 	"github.com/zclconf/go-cty/cty"
 	"gopkg.in/yaml.v3"
+	"k8s.io/apimachinery/pkg/api/resource"
 
 	"crucible/internal/agentproto"
 	"crucible/internal/pricing"
@@ -1503,11 +1503,22 @@ func (l *loader) labResources(lf string, r *LabResources) {
 			qty[f.name] = q
 		}
 	}
+	// A side left out counts at its default, so {memory: 10Gi} is checked against the default 8Gi limit.
 	for _, p := range [][2]string{{"cpu", "cpu_limit"}, {"memory", "memory_limit"}} {
-		req, ok1 := qty[p[0]]
-		lim, ok2 := qty[p[1]]
-		if ok1 && ok2 && req.Cmp(lim) > 0 {
-			l.add(lf, "cluster.resources.%s is more than %s", p[0], p[1])
+		req, lim := resource.MustParse(DefaultLabResources[p[0]]), resource.MustParse(DefaultLabResources[p[1]])
+		bad := false
+		if q, ok := qty[p[0]]; ok {
+			req = q
+		} else if r.field(p[0]) != "" {
+			bad = true // already reported
+		}
+		if q, ok := qty[p[1]]; ok {
+			lim = q
+		} else if r.field(p[1]) != "" {
+			bad = true
+		}
+		if !bad && req.Cmp(lim) > 0 {
+			l.add(lf, "cluster.resources.%s (%s) is more than %s (%s); a field left out counts at its default", p[0], req.String(), p[1], lim.String())
 		}
 	}
 	if r.Pods != nil && (*r.Pods < 1 || *r.Pods > MaxLabPods) {

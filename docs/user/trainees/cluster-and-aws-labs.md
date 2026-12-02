@@ -100,3 +100,5 @@ could not finish goes back to sleep within about 20 minutes, and then **Wake it*
 
 **Labs** in the top bar lists every lab you have started, with its state in words (*Waiting for approval*, *Starting*, *Running*, *Ending*, *Ended*, *Failed to start*, *Rejected*, *Request expired*, *Asleep*, *Waking*), when it started and, while it runs, when it
 ends. **Open** takes you back into it.
+
+On a lab's page, a **size panel** shows what the lab asks for beside the most one lab may have on Crucible's cluster. It says when the lab waits for an approver on Crucible's cluster, when it is over the limit (it would be refused there), and when it doesn't fit right now. Only approvers also see the cluster's room.

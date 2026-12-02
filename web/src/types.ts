@@ -58,7 +58,7 @@ export type TaskDetail = TaskView & { instructions: string; hints: string[] | nu
 export type CheckResult = { passed: boolean; output: string; timed_out: boolean; awarded: number; lab: LabView }
 export type HintResult = { index: number; text: string; cost: number; lab: LabView }
 export type ModuleLab = { title: string; runtime: string; runtime_ready: boolean; runtime_message?: string; lab: LabView | null
-  estimate_usd: number; estimate_breakdown?: EstimateBreakdown | null; needs_approval: boolean; blocked?: string; contexts?: KubeContext[]; cluster_wide?: boolean }
+  estimate_usd: number; estimate_breakdown?: EstimateBreakdown | null; needs_approval: boolean; blocked?: string; contexts?: KubeContext[]; cluster_wide?: boolean; capacity?: CapacityView }
 /** An aws lab's planned resources priced line by line; `note` is the server's words ("free", "declared", "usage not stated"…). */
 export type EstimateBreakdown = { hourly_usd: number; lines: { address: string; type: string; hourly_usd: number; usage_hourly_usd: number; note?: string }[] }
 /** `hosted`: Crucible's own cluster (a private vCluster per lab), no agent needed. */
@@ -76,8 +76,13 @@ export type Approval = {
   runtime: string; hourly_usd: number; estimate_usd: number; ttl_s: number; tier: Tier; over_cap: boolean
   requested_at: string; escalate_at?: string; team_spend: Spend; program_spend: Spend; recent: RecentLab[]; schedule: ScheduleInfo
   kind: 'request' | 'extension'; extend_until?: string; requester_smith?: SmithRef
-  cap_reason?: '' | 'team' | 'account'; account_usd?: number; account_limit_usd?: number
+  cap_reason?: '' | 'team' | 'account'; account_usd?: number; account_limit_usd?: number; capacity?: CapacityView
 }
+/** Kubernetes quantity strings ("1500m", "3Gi"). */
+export type ResourcesView = { cpu: string; memory: string; cpu_limit: string; memory_limit: string; storage: string; pods: string }
+export type ResourcePair = { cpu_milli: number; memory_bytes: number }
+export type Capacity = { allocatable: ResourcePair; labs: ResourcePair; crucible: ResourcePair; system: ResourcePair; free: ResourcePair; hosted_running: number; hosted_max: number }
+export type CapacityView = { requested: ResourcesView; ceiling: ResourcesView; cluster?: Capacity; fits: boolean; above_default: boolean; over_ceiling: boolean }
 export type KillSwitch = { enabled: boolean; changed_by?: string; changed_at?: string }
 export type AuditEntry = { at: string; actor: string; action: string; target: string; detail: Record<string, unknown>; commit_sha?: string }
 export type TrainingStatus = { id: string; repo: string; ref: string; path: string; head: string; problems: string[] }

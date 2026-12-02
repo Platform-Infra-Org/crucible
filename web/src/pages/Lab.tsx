@@ -9,6 +9,7 @@ import { tierLabel } from './Approvals'
 import { clockOffset } from '../lib/timer'
 import { askNotifications, notificationsUndecided, toast } from '../lib/alerts'
 import { advanceFocus } from '../lib/advanceFocus'
+import { ResourcesPanel } from '../components/ResourcesPanel'
 import { ClusterPick } from '../components/ClusterPick'
 import { ReleaseHealth } from '../components/ReleaseHealth'
 import { clusterReady, keepAsking, keepPick, rememberContext, rememberedContext } from '../lib/cluster'
@@ -188,6 +189,7 @@ export function LabPage() {
       {info.blocked && <p className="warn">{info.blocked}</p>}
       {startErr && <p className="error" role="alert">{startErr}</p>}
       {!pending && cluster && <ClusterPick contexts={info.contexts ?? []} value={kubeContext} onChange={setKubeContext} clusterWide={!!info.cluster_wide} consent={consent} onConsent={setConsent} />}
+      {!pending && info.capacity && <ResourcesPanel capacity={info.capacity} lobby />}
       {!pending && (
         <button className="primary big" disabled={!info.runtime_ready || !!info.blocked || starting || !canStart} onClick={start}>
           {info.needs_approval ? `Request approval (${usd(info.estimate_usd)})` : cooled ? 'Ignite again' : 'Ignite the forge'}

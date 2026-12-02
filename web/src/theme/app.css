@@ -941,3 +941,5 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar { background: var(--danger); }
   .user-menu { position: static; }
   .user-card { left: 1rem; right: 1rem; width: auto; }
 }
+.resources-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.5rem 1.5rem; }
+.resources meter { width: 5rem; }

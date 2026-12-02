@@ -277,7 +277,7 @@ footer.end { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--li
       <p><strong>Roles on servers.</strong> An EC2 instance gets a role through an <strong>instance profile</strong>, a wrapper that attaches the role to the instance. Programs on it, such as the AWS CLI and the SDKs, find no keys in the environment or on disk, so they ask the instance metadata service (IMDS, 1.10) at <code>169.254.169.254</code>. It returns the role's current temporary credentials, and fresh ones before they expire.</p>
       <ul>
         <li><strong>IMDSv2</strong> adds a step: the program first sends a <code>PUT</code> to get a session token, then sends it with every read. That defeats most request-forwarding tricks, and instances can be set to require it.</li>
-        <li><strong>Hop limit:</strong> the token response travels a limited number of network hops. The default of 1 reaches the host only. A pod in a container network is one hop further, so a node whose pods need the role sets the limit to 2.</li>
+        <li><strong>Hop limit:</strong> the token response travels a limited number of network hops. The default of 1 reaches the host only. A pod in a container network is one hop further, so a node whose pods need the role either sets the limit to 2 or runs those pods on the host network.</li>
         <li><strong>Why no keys on disk:</strong> nothing to leak into a repo, an image or a backup, and a stolen credential stops working within hours.</li>
       </ul>
       <aside class="note crucible"><b class="lab">In Crucible</b><p>The node, the lab, the plan and the ops roles each have one job, and the operator signs in through Identity Center. <a href="deploy-architecture.html#iam-roles">IAM roles in Crucible</a> lists them and walks through the nightly snapshot and an AWS lab start.</p></aside>
@@ -384,7 +384,7 @@ footer.end { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--li
     <div class="ans">
       <p>The EC2 Instance Metadata Service, at <code>http://169.254.169.254</code> from inside any EC2 instance. Among other things it hands out the instance's IAM role credentials; <a href="#q-iam-role">1.3</a> covers how, including IMDSv2 tokens and the hop limit.</p>
       <p>That makes it a target: a pod on the node that reaches it gets the node's credentials.</p>
-      <aside class="note crucible"><b class="lab">In Crucible</b><p>Those credentials can assume the lab, ops and plan roles, so lab pods are blocked from IMDS (a NetworkPolicy, <code>AWS_EC2_METADATA_DISABLED</code> and an init-container guard). <code>cluster-check</code> proves the block on kind.</p></aside>
+      <aside class="note crucible"><b class="lab">In Crucible</b><p>Those credentials can assume the lab, ops and plan roles, so the node's hop limit is 1: no pod on the pod network gets a token, and the API and the backup job, which need the role, run on the host network. Lab pods are also blocked from IMDS (a NetworkPolicy, <code>AWS_EC2_METADATA_DISABLED</code> and an init-container guard). <code>cluster-check</code> proves the block on kind.</p></aside>
     </div>
   </article>
 

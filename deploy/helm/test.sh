@@ -62,7 +62,16 @@ if grep -q CRUCIBLE_TOOLBOX_IMAGE <<<"$out"; then echo "cluster labs on trainees
 tb=$(helm template t "$chart" $base --set toolboxImage=x@sha256:y)
 grep -q 'name: CRUCIBLE_TOOLBOX_IMAGE' <<<"$tb" || { echo "missing: toolbox image env"; exit 1; }
 grep -q 'automountServiceAccountToken: false' <<<"$off" || { echo "no API token without cluster labs"; exit 1; }
-if grep -q 'hostNetwork: true' <<<"$out"; then echo "hostNetwork must not be used"; exit 1; fi
+# The node's metadata hop limit is 1 (spec 2026-12-01 section 10): only pods on the host network reach the node role.
+# Those are the API (and its restore init container) and the backup job; no other pod may join them.
+for t in crucible backup; do
+  s=$(helm template t "$chart" $base --show-only "templates/$t.yaml")
+  grep -q 'hostNetwork: true' <<<"$s" || { echo "$t: needs hostNetwork for the node role (hop limit 1)"; exit 1; }
+  grep -q 'dnsPolicy: ClusterFirstWithHostNet' <<<"$s" || { echo "$t: hostNetwork needs dnsPolicy ClusterFirstWithHostNet"; exit 1; }
+done
+all=$(helm template t "$chart" $base --set awsLabs.enabled=true --set awsLabs.dryRun=true --set-string labs.sleepSchedule="0 19 * * 0-4" \
+  --set hostedClusterLabs.enabled=true --set toolboxImage=x@sha256:y)
+[ "$(grep -c 'hostNetwork:' <<<"$all")" = 2 ] || { echo "only the API and the backup job may use hostNetwork"; exit 1; }
 need 'CRUCIBLE_BLOB_BUCKET, value: "b"'                    # uploads go to the data bucket, not the emptyDir
 need 'CRUCIBLE_BLOB_REGION, value: "eu-west-1"'
 # AWS labs (M6): off by default; when on, Crucible may write the credentials secret but never read any secret.

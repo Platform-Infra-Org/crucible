@@ -112,9 +112,11 @@ kubectl wait --for=condition=Established crd/widgets.crucible.test --timeout=60s
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The steady state only. Known gap, measured on kind 2026-12-02: a new pod's NetworkPolicy is enforced 2-3 s
-		// after it starts, and a trainee's pod synced out of the vCluster has no IMDS guard (Crucible's own pods do), so
-		// in those seconds it reaches everything below. Open: Task 8 report, "Concerns".
+		// The steady state only. A new pod's NetworkPolicy is enforced 2-3 s after it starts (kind, 2026-12-02).
+		// Crucible's installer and toolbox pods wait behind the IMDS guard; the chart's vCluster pod (vc) and every pod
+		// synced out of the vCluster do not, so in those seconds they reach everything below. On AWS the node's IMDS hop
+		// limit of 1 keeps them from its credentials anyway; kind has no hop limit, so this checks the policy once in
+		// force. Spec 2026-12-01-hosted-cluster-labs-design.md, section 10.
 		run(t, true, `kubectl -n scratch run probe --image=busybox:1.37 --restart=Never -- sleep 3600
 kubectl -n scratch wait --for=condition=Ready pod/probe --timeout=180s
 sleep 10`)

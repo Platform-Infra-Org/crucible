@@ -247,7 +247,7 @@ resource "aws_instance" "node" {
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
-    http_put_response_hop_limit = 2 # backup/restore pods use the instance role
+    http_put_response_hop_limit = 1 # no pod on the pod network gets a token; the API and backup/restore pods use hostNetwork
   }
 
   root_block_device {

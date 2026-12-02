@@ -50,8 +50,8 @@ run "node_is_locked_down" {
   command = plan
 
   assert {
-    condition     = aws_instance.node.metadata_options[0].http_tokens == "required" && aws_instance.node.metadata_options[0].http_put_response_hop_limit == 2
-    error_message = "IMDSv2 required with hop limit 2"
+    condition     = aws_instance.node.metadata_options[0].http_tokens == "required" && aws_instance.node.metadata_options[0].http_put_response_hop_limit == 1
+    error_message = "IMDSv2 required with hop limit 1: no token response reaches a pod on the pod network (spec 2026-12-01 section 10)"
   }
   assert {
     condition     = toset([for r in aws_security_group.web.ingress : r.from_port]) == toset([80, 443])

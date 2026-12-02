@@ -10,6 +10,11 @@ spec:
     spec:
       serviceAccountName: crucible
       automountServiceAccountToken: {{ .Values.clusterLabs.enabled }}
+      # The node's metadata hop limit is 1, so only the host network gets the node role, which the API (lab roles,
+      # blobs) and the restore init container (snapshots) need. Port 8080 is free on the node and closed by its
+      # security group; Recreate means two pods never hold it at once.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
       {{- with .Values.image.pullSecret }}
       imagePullSecrets:
         - name: {{ . }}

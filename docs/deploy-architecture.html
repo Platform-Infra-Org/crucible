@@ -538,7 +538,7 @@ body { margin: 0; }
           <tr><th scope="row">Firewall</th><td>Security group <code>crucible-web</code></td><td>Lets in only ports 80 (certificate checks, the redirect) and 443 (HTTPS). No SSH port at all: a shell goes through SSM. <b>With <code>access = ssm</code></b>: no inbound rules at all; the SSM tunnel needs none.</td></tr>
           <tr><th scope="row">Network</th><td>Default VPC and subnet</td><td>Already there in most accounts. No NAT gateway or load balancer, which keeps it cheap. <b>With <code>access = ssm</code></b>: the node goes into the existing subnet given to <code>init --subnet-id</code> (ours: <code>spokeSubnet1</code> of the networking team's VPC), so no default VPC is needed.</td></tr>
           <tr><th scope="row">Node identity</th><td>IAM role <code>crucible-node</code> and its instance profile</td><td>What the node, and its pods other than lab pods, may do in AWS. See <a href="#iam-roles">IAM roles</a>.</td></tr>
-          <tr><th scope="row">Metadata service</th><td>EC2 IMDSv2, hop limit 2</td><td>Hands the node role's credentials to programs on the node; a token is required, and pods can reach it, except lab pods. See <a href="#imds">IMDS</a>.</td></tr>
+          <tr><th scope="row">Metadata service</th><td>EC2 IMDSv2, hop limit 1</td><td>Hands the node role's credentials to programs on the node; a token is required, and only the host network gets one: the node's own programs, the API pod and the backup job. See <a href="#imds">IMDS</a>.</td></tr>
           <tr><th scope="row">Settings and secrets</th><td>SSM Parameter Store</td><td><code>/crucible/env</code> (node settings), the Helm values, and encrypted parameters for the sign-in client secret, the database password, the quiz secret and the git webhook secret (all made by Terraform), plus the optional <code>git_credentials</code> and <code>smtp_password</code> from your settings. Each deploy copies them, and the <code>smtp_*</code> settings that are set, into the Kubernetes Secret <code>crucible-secrets</code>, together with <code>CRUCIBLE_SECRET_KEY</code> from the persistent stack. The SSH host keys Crucible pins live in Postgres, so a pod restart keeps them.</td></tr>
           <tr><th scope="row">Wake and sleep</th><td>EventBridge Scheduler and its role <code>crucible-scheduler</code></td><td>Starts the node at 07:30 and stops it at 19:30, Monday to Friday, in your time zone (default <code>Europe/Bucharest</code>), to save money at night.</td></tr>
           <tr><th scope="row">DNS record</th><td>Route 53 (optional)</td><td>Points your domain at the Elastic IP, if the domain is in Route 53. Any other DNS provider works too. <b>Only with <code>access = public</code></b>: with <code>ssm</code> there is no public address to point at.</td></tr>
@@ -914,7 +914,7 @@ body { margin: 0; }
     </div>
     <div class="cols">
       <div><h3>Why one replica</h3><p>The agent links, locks and live terminals are held in memory, so the chart pins <code>replicas: 1</code> and a <code>Recreate</code> rollout. Scaling out would need a shared hub.</p></div>
-      <div><h3>AWS credentials</h3><p>Pods that call AWS take the node role's credentials from the metadata service. Lab pods are cut off from it, because that role can assume any lab's role. Who acts as which role, and why: <a href="#iam-roles">IAM roles</a>.</p></div>
+      <div><h3>AWS credentials</h3><p>The API pod and the backup job run on the node's own network (<code>hostNetwork</code>), so they take the node role's credentials from the metadata service. No other pod can, because that role can assume any lab's role. Who acts as which role, and why: <a href="#iam-roles">IAM roles</a>.</p></div>
     </div>
     <div class="note ours"><p><strong>In our account.</strong>Traefik can't get a Let's Encrypt certificate here, and its redirect
       to HTTPS would break the SSM tunnel, so with <code>access = ssm</code> it serves plain HTTP on port 80, where the tunnel lands
@@ -944,11 +944,19 @@ body { margin: 0; }
       <div><h3>How the node gets a role: IMDS</h3><p>An instance profile puts the role <code>crucible-node</code> on the EC2 node.
         Programs there ask the instance metadata service (IMDS) at <code>169.254.169.254</code> for fresh credentials, so no keys
         sit on disk. The node requires IMDSv2 (<code>http_tokens = "required"</code>: every request needs a token) with
-        <code>http_put_response_hop_limit = 2</code>, so pods, one network hop past the host, can reach it too.</p></div>
-      <div><h3>Why lab pods can't reach it</h3><p>The node role may assume any lab's role. So lab pods are blocked from IMDS three
-        ways: a NetworkPolicy egress deny to <code>169.254.169.254</code>, <code>AWS_EC2_METADATA_DISABLED</code> in the pod, and
-        an init container that waits until the block is in place. A trainee in a workspace only ever holds their own lab's
-        credentials.</p></div>
+        <code>http_put_response_hop_limit = 1</code>: the token answer reaches the host and dies one hop later, so no pod on the
+        pod network gets one. The pods that need the role, the API (with its restore init container) and the backup job, run
+        with <code>hostNetwork: true</code> and <code>dnsPolicy: ClusterFirstWithHostNet</code>, so they are the host as far as
+        IMDS can tell and still find <code>postgres</code> by name. They are Crucible's own, in namespace <code>crucible</code>; Pod
+        Security baseline keeps <code>hostNetwork</code> out of every <code>lab-*</code> namespace. The API listens on the node's
+        port 8080, which nothing else on the node uses and the security group keeps closed; Traefik reaches it through the
+        Service as before.</p></div>
+      <div><h3>Why lab pods can't reach it</h3><p>The node role may assume any lab's role. The hop limit alone keeps every pod's
+        token request unanswered. Crucible's lab pods are also blocked from IMDS: a NetworkPolicy egress deny to
+        <code>169.254.169.254</code>, <code>AWS_EC2_METADATA_DISABLED</code> in the pod, and an init container that waits until the
+        block is in place. The hop limit is what matters for pods Crucible didn't write, such as those a trainee makes inside a
+        hosted lab's vCluster: they get no guard, and a NetworkPolicy takes a few seconds to apply to a new pod. A trainee in a
+        workspace only ever holds their own lab's credentials.</p></div>
     </div>
 
     <div class="table-wrap">
@@ -977,7 +985,7 @@ body { margin: 0; }
     <div class="figure">
       <svg viewBox="0 0 1100 560" role="img" aria-labelledby="d6t d6d">
         <title id="d6t">IAM roles: who acts as whom</title>
-        <desc id="d6d">The operator, signed in with their own role, runs Terraform and sends SSM commands to the node. On the EC2 node, the host scripts, the SSM agent, the backup and restore pods and the Crucible API pod all act as the node role, whose credentials come from IMDS. The node role assumes three roles in the lab account: the lab role with a lab-id session tag, used by Terraform pods, the workspace terminal and the sweep; the read-only plan role for estimates; and the ops role for the reaper and the Ledger. Lab pods are cut off from IMDS.</desc>
+        <desc id="d6d">The operator, signed in with their own role, runs Terraform and sends SSM commands to the node. On the EC2 node, the host scripts, the SSM agent, the backup and restore pods and the Crucible API pod (both on the host network) all act as the node role, whose credentials come from IMDS. The node role assumes three roles in the lab account: the lab role with a lab-id session tag, used by Terraform pods, the workspace terminal and the sweep; the read-only plan role for estimates; and the ops role for the reaper and the Ledger. Lab pods are cut off from IMDS.</desc>
 
         <rect class="box" x="20" y="60" width="200" height="176" rx="10"/>
         <text class="bt" x="36" y="88">The operator</text>
@@ -1015,8 +1023,8 @@ body { margin: 0; }
         <rect class="box" x="282" y="436" width="196" height="90" rx="10"/>
         <text class="bt" x="298" y="460">IMDS</text>
         <text class="cd" x="298" y="480">169.254.169.254</text>
-        <text class="bs" x="298" y="498">IMDSv2, hop limit 2</text>
-        <text class="bs" x="298" y="516">lab pods are cut off</text>
+        <text class="bs" x="298" y="498">IMDSv2, hop limit 1</text>
+        <text class="bs" x="298" y="516">host network only</text>
 
         <rect class="box hot" x="510" y="96" width="200" height="336" rx="12"/>
         <text class="bt" x="526" y="124">Node role</text>
@@ -1081,7 +1089,7 @@ body { margin: 0; }
       <li><h3>It dumps the database <span class="lane k8s">backup pod</span></h3>
         <p><code>pg_dump -Fc</code> writes <code>/tmp/db.dump</code>, with the password from the <code>crucible-secrets</code> Secret.</p></li>
       <li><h3>It gets credentials <span class="lane aws">IMDS · node role</span></h3>
-        <p><code>aws s3 cp</code> finds no keys, so it asks IMDS with an IMDSv2 token. IMDS returns the node role's temporary credentials.</p></li>
+        <p><code>aws s3 cp</code> finds no keys, so it asks IMDS with an IMDSv2 token. The pod is on the host network, so the token answer reaches it; IMDS returns the node role's temporary credentials.</p></li>
       <li><h3>S3 checks the node role's policy <span class="lane aws">data bucket</span></h3>
         <p><code>PutObject</code> on <code>snapshots/crucible-&lt;UTC&gt;.dump</code> and <code>latest/crucible-latest.dump</code> is allowed. <code>PutObject</code> anywhere else in the bucket would be denied, so a backup pod can't overwrite uploads.</p></li>
       <li><h3>On demand <span class="lane">operator</span> <span class="lane aws">SSM agent · node role</span></h3>
@@ -1099,7 +1107,7 @@ body { margin: 0; }
       <li><h3>Terraform builds the lab <span class="lane k8s">tf-apply pod</span> <span class="lane aws">lab role</span></h3>
         <p>The apply pod uses those credentials. Every call is checked against the lab role's policy and the boundary (<a href="#iam-fence">the IAM fence</a>).</p></li>
       <li><h3>The node role stays out of reach <span class="lane k8s">lab-&lt;id&gt;</span></h3>
-        <p>Lab pods are blocked from IMDS, so they never see the node role.</p></li>
+        <p>Lab pods are on the pod network, where the hop limit of 1 leaves them without an IMDS token, and a NetworkPolicy blocks IMDS too, so they never see the node role.</p></li>
     </ol>
     <p>Estimates use the plan role the same way, read-only and without session tags; the reaper and the Ledger use the ops role.</p>
   </section>
@@ -1210,7 +1218,7 @@ body { margin: 0; }
         <thead><tr><th scope="col">Object in <code>lab-&lt;id&gt;</code></th><th scope="col">What it does</th></tr></thead>
         <tbody>
           <tr><th scope="row">Namespace, quota <code>lab-quota</code>, limits <code>lab-limits</code></th><td>Labelled <code>crucible.io/lab</code>, Pod Security baseline. At most 40 pods, 1.5 CPU and 3 GiB requested, 8 CPU and 8 GiB of limits, 10 GiB of volumes; no <code>LoadBalancer</code> or <code>NodePort</code> services, which would open a port on the node.</td></tr>
-          <tr><th scope="row">NetworkPolicies <code>lab-default-deny</code>, <code>lab-control-api</code></th><td>Pods talk to each other, DNS and the internet, never private ranges or the metadata service. Only pods labelled <code>crucible.io/part=control</code> may also reach the Kubernetes API, at the one address read from <code>default/kubernetes</code>.</td></tr>
+          <tr><th scope="row">NetworkPolicies <code>lab-default-deny</code>, <code>lab-control-api</code></th><td>Pods talk to each other, DNS and the internet, never private ranges or the metadata service once the policy applies. A new pod is unpoliced for its first 2 to 3 seconds; Crucible's installer and toolbox wait that out; the vCluster's own pod <code>vc</code> and the pods made inside the vCluster don't. In that window such a pod could reach another lab's pod, the node, or the host's Kubernetes API without credentials; the metadata service answers it no token, because the node's hop limit is 1 (<a href="#imds">IMDS</a>). Only pods labelled <code>crucible.io/part=control</code> may also reach the Kubernetes API, at the one address read from <code>default/kubernetes</code>.</td></tr>
           <tr><th scope="row">ServiceAccount and RoleBinding <code>vcluster-installer</code></th><td>The installer's identity, bound to ClusterRole <code>crucible-vcluster</code> in this namespace only.</td></tr>
           <tr><th scope="row">Pod <code>vcluster-installer</code></th><td>Runs <code>helm upgrade --install</code> of the vCluster chart baked into the toolbox image; the chart adds the vCluster's own account, Role, services, secrets and its Deployment <code>vc</code>.</td></tr>
           <tr><th scope="row">Pod <code>lab</code></th><td>The toolbox, with the vCluster's kubeconfig and no token for the host. The browser terminal and the checks run here; Crucible installs the lab's charts into the vCluster from it.</td></tr>

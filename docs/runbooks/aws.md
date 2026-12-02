@@ -182,6 +182,19 @@ Off by default. On, a trainee can run a cluster lab on the node instead of their
 
 **Installer failed** (the lab fails with "installing the virtual cluster: …"): `sudo k3s kubectl -n lab-<id> logs vcluster-installer` while the namespace exists. An image pull error (`ImagePullBackOff` in `sudo k3s kubectl -n lab-<id> get events`) is a host missing from the firewall list above.
 
+## The node's metadata hop limit
+
+The node answers IMDSv2 token requests one hop away only (`http_put_response_hop_limit = 1`), so no pod on the pod network gets the node role's credentials, even in the 2 to 3 seconds before a new pod's NetworkPolicy applies (a hosted lab's vCluster pods have no other guard). The API (with its `restore` init container) and the backup job run with `hostNetwork: true` and `dnsPolicy: ClusterFirstWithHostNet` instead; the API listens on the node's port 8080, which the security group keeps closed. Why, and what the window still allows: `docs/deploy-architecture.html`, "IMDS" and "Hosted cluster labs".
+
+**Upgrading a node built with hop limit 2:** `crucible aws up --version vX.Y.Z` with a release that has this change. The plan shows `aws_instance.node` **updated in-place** (`http_put_response_hop_limit: 2 → 1`); stop if it says the node must be replaced. `up` applies, then deploys, so ship the new release in the same run: an older release keeps the API and the backup on the pod network, where they lose the node role once their cached credentials expire (lab starts, uploads and snapshots then fail with `no EC2 IMDS role found` or `failed to retrieve credentials`).
+
+**Check it** (over SSM, as root):
+1. From a pod on the pod network with no NetworkPolicy, the token request gets no answer:
+   `k3s kubectl -n default run imds --rm -i --restart=Never --image=curlimages/curl -- curl -sm3 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'`
+   prints no token (curl times out). The same from a lab pod, e.g. `k3s kubectl -n lab-<id> exec lab -- curl -sm3 -X PUT …` in a hosted lab's toolbox, also prints nothing.
+2. The host network still gets one: `curl -sm3 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'` on the node prints a token.
+3. `k3s kubectl -n crucible get pod -l app=crucible -o wide` shows the pod's IP as the node's, `crucible aws status` shows `healthz: ok`, `crucible aws snapshot` succeeds (the backup job uses the node role), and an AWS lab starts (the API assumes the lab role).
+
 ## Troubleshooting
 - **Sysbox.** `sudo journalctl -u sysbox --no-pager | tail -50` shows why labs fail to start (also `-u sysbox-mgr`).
 - **Secrets in pod env.** The `crucible` service account has cluster-wide `pods: get`, so it can read any pod's literal env values by name. Never put secrets in plain `env` on this cluster; use `secretKeyRef`.
@@ -387,8 +400,8 @@ request "Cloud Heat", approve it, then:
      `k3s kubectl -n lab-<id> run imds --rm -i --restart=Never --image=busybox -- sh -c 'sleep 5; wget -T 3 -qO- http://169.254.169.254/'`
      must time out. The `sleep 5` matters: a brand-new pod can reach IMDS for about a second before the policy is
      in force, so an early pass proves nothing.
-   - On the node, a nested container (like the workspace and M4 compose services) cannot get an IMDSv2 token even
-     without the policy, because the node's hop limit is 2:
+   - No pod on the pod network, nor a container nested in one (like the workspace and M4 compose services), gets an
+     IMDSv2 token even without the policy, because the node's hop limit is 1 (see "The node's metadata hop limit"):
      `k3s kubectl -n lab-<id> exec lab -c dind -- docker run --rm curlimages/curl -s -m 3 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token`
      must print no token.
 

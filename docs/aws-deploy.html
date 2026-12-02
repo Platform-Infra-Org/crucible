@@ -537,7 +537,7 @@ schedule_timezone = "Europe/Bucharest"
           <li>the node role and instance profile <code>crucible-node</code>: the identity the node uses for S3, SSM and, with labs on, the lab roles (what it may do: <a href="deploy-architecture.html#iam-roles">IAM roles</a>);</li>
           <li>SSM parameters: <code>/crucible/env</code> and <code>/crucible/helm-values</code> (settings), and six SecureStrings
             (see <a href="#secrets">Secrets</a>);</li>
-          <li>the EC2 node <code>crucible</code>: the current Ubuntu 24.04 amd64 image, IMDSv2 only, an encrypted gp3 disk;</li>
+          <li>the EC2 node <code>crucible</code>: the current Ubuntu 24.04 amd64 image, IMDSv2 only with hop limit 1 (only the node's own network gets its role, see <a href="deploy-architecture.html#imds">IMDS</a>), an encrypted gp3 disk;</li>
           <li>an Elastic IP, and the Route 53 A record if you gave a zone;</li>
           <li>with the schedule on, the role <code>crucible-scheduler</code> and the schedules <code>crucible-wake</code> and <code>crucible-sleep</code>.</li>
         </ul></li>
@@ -948,13 +948,21 @@ hosted_cluster_labs = true</code></pre></div>
       <li><h3>Ship it <span class="lane aws">main account</span></h3>
         <div class="cmd"><pre><code>crucible aws up        <span class="c"># if you re-ran labs-init or changed crucible.tfvars; it ends by deploying</span>
 crucible aws deploy --version vX.Y.Z    <span class="c"># otherwise</span></code></pre></div>
-        <p>Run <code>up</code> where the labs state is. The deploy output must not show <code>WARNING: no /crucible/secret_key</code>.</p></li>
+        <p>Run <code>up</code> where the labs state is. The deploy output must not show <code>WARNING: no /crucible/secret_key</code>.</p>
+        <p><b>A node built with hop limit 2</b> gets hop limit 1 from <code>up</code>, in place: the plan shows <code>aws_instance.node</code>
+          updated in-place with <code>http_put_response_hop_limit</code> going from 2 to 1. If it says the node must be replaced, stop.
+          Ship the new release in the same run, <code>crucible aws up --version vX.Y.Z</code>: an older release runs the API and the backup
+          on the pod network, where they lose the node role once their cached credentials expire.</p></li>
       <li><h3>Restart the API, if the release was already running</h3>
         <p>A deploy of the release already running doesn't restart the API, so it won't see the new key. On the node:</p>
         <div class="cmd"><pre><code>sudo k3s kubectl -n crucible rollout restart deploy/crucible</code></pre></div>
         <p>A new release rolls the pod anyway. The restart is then harmless, apart from a few seconds offline.</p></li>
       <li><h3>Check</h3><p><code>crucible aws status</code> shows <code>healthz: ok</code>. <b>Administrator → Repositories</b> no longer says it can't keep a
-        credential.</p></li>
+        credential. <code>crucible aws snapshot</code> succeeds and an AWS lab starts, so the API and the backup still get the node role.
+        On the node, a pod gets no metadata token:</p>
+        <div class="cmd"><pre><code>sudo k3s kubectl -n default run imds --rm -i --restart=Never --image=curlimages/curl -- \
+  curl -sm3 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'</code></pre></div>
+        <p>It must print no token. The runbook has the other checks (<code>docs/runbooks/aws.md</code>, "The node's metadata hop limit").</p></li>
     </ol>
     <div class="note warn"><p><strong>Old nodes need a rebuild.</strong>Terraform never applies first-boot script changes to a running node. A node built
       before sysbox (M4) has none, and one built before M6 has an older <code>deploy.sh</code>. Rebuild either with

@@ -1483,7 +1483,8 @@ var safePath = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 // with room for the rest.
 const MaxChartTimeouts = 12 * time.Minute
 
-// labResources checks cluster.resources: valid, positive quantities, requests within limits, pods in 1..MaxLabPods.
+// labResources checks cluster.resources: valid, positive quantities, cpu, memory and pods at least the floor
+// (MinLabResources, MinLabPods), requests within limits, pods at most MaxLabPods.
 func (l *loader) labResources(lf string, r *LabResources) {
 	if r == nil {
 		return
@@ -1501,6 +1502,12 @@ func (l *loader) labResources(lf string, r *LabResources) {
 			l.add(lf, "cluster.resources.%s: %q must be more than zero", f.name, f.v)
 		default:
 			qty[f.name] = q
+		}
+	}
+	// The vCluster, its CoreDNS and the toolbox need this much of any lab.
+	for _, name := range []string{"cpu", "memory"} {
+		if q, ok := qty[name]; ok && q.Cmp(resource.MustParse(MinLabResources[name])) < 0 {
+			l.add(lf, "cluster.resources.%s: %s is less than %s, what the lab's virtual cluster and toolbox need", name, q.String(), MinLabResources[name])
 		}
 	}
 	// A side left out counts at its default, so {memory: 10Gi} is checked against the default 8Gi limit.
@@ -1521,8 +1528,12 @@ func (l *loader) labResources(lf string, r *LabResources) {
 			l.add(lf, "cluster.resources.%s (%s) is more than %s (%s); a field left out counts at its default", p[0], req.String(), p[1], lim.String())
 		}
 	}
-	if r.Pods != nil && (*r.Pods < 1 || *r.Pods > MaxLabPods) {
-		l.add(lf, "cluster.resources.pods: %d must be from 1 to %d", *r.Pods, MaxLabPods)
+	switch {
+	case r.Pods == nil:
+	case *r.Pods < MinLabPods:
+		l.add(lf, "cluster.resources.pods: %d is less than %d, what the lab's virtual cluster and toolbox need", *r.Pods, MinLabPods)
+	case *r.Pods > MaxLabPods:
+		l.add(lf, "cluster.resources.pods: %d must be from %d to %d", *r.Pods, MinLabPods, MaxLabPods)
 	}
 }
 

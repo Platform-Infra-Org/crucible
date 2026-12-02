@@ -138,10 +138,16 @@ func TestAboveDefault(t *testing.T) {
 		want bool
 	}{
 		{DefaultResources(), false},
-		{sized(func(r *content.LabResources) { r.CPU = "1" }), false},
-		{sized(func(r *content.LabResources) { r.CPULimit, r.MemoryLimit, r.Storage = "16", "16Gi", "50Gi" }), false}, // limits aren't reserved
-		{sized(func(r *content.LabResources) { r.CPU = "1600m" }), true},
-		{sized(func(r *content.LabResources) { r.Memory = "4Gi" }), true},
+		{sized(func(r *content.LabResources) {
+			r.CPU, r.Memory, r.CPULimit, r.MemoryLimit, r.Storage = "750m", "2Gi", "8", "8Gi", "10Gi"
+		}), false},
+		{sized(func(r *content.LabResources) { r.CPU, r.Memory = "500m", "1Gi" }), false},
+		{sized(func(r *content.LabResources) { r.CPU = "800m" }), true},
+		{sized(func(r *content.LabResources) { r.Memory = "3Gi" }), true},
+		{sized(func(r *content.LabResources) { r.CPULimit = "9" }), true},
+		{sized(func(r *content.LabResources) { r.MemoryLimit = "9Gi" }), true},
+		{sized(func(r *content.LabResources) { r.Storage = "11Gi" }), true},
+		{sized(func(r *content.LabResources) { n := 41; r.Pods = &n }), true},
 	} {
 		if got := AboveDefault(tc.r); got != tc.want {
 			t.Errorf("AboveDefault(%+v) = %v", tc.r, got)

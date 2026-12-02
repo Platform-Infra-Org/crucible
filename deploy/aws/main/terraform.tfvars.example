@@ -12,7 +12,7 @@ ghcr_pull_token    = "ghp_…"   # required: a classic GitHub PAT with read:pack
 
 # toolbox_image    = "ghcr.io/you/crucible-toolbox@sha256:<64 hex>"   # only to override the release's pinned toolbox; by digest, never a tag
 # hosted_cluster_labs = true       # cluster labs on Crucible's own cluster (a vCluster per lab); the firewall must allow the hosts in docs/runbooks/aws.md
-# hosted_cluster_max_labs = 3      # at most this many at once; about 3 GiB each, so 3 on the default t3a.xlarge
+# hosted_cluster_max_labs = 3      # at most this many at once; 750m CPU and 2 GiB each, so 3 on the default t3a.xlarge
 # hosted_cluster_max_lab = { memory = "8Gi", cpu = "4" }   # the most one lab may ask for; also cpu_limit, memory_limit, pods, storage
 # smtp_addr        = "email-smtp.eu-west-1.amazonaws.com:587"   # email (optional): host:port; empty = no email
 # smtp_from        = "Crucible <crucible@example.com>"

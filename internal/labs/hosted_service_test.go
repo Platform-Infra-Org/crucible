@@ -157,7 +157,7 @@ func fillCluster(t *testing.T, f *fx, cpu, mem string) {
 	}
 }
 
-const noRoomMsg = "Crucible's cluster doesn't have room for this lab right now: it needs 1.5 CPU and 3Gi of memory, and 1 CPU and 2Gi are free. Try again later, or pick a cluster of your own."
+const noRoomMsg = "Crucible's cluster doesn't have room for this lab right now: it needs 0.75 CPU and 2Gi of memory, and 0.5 CPU and 1Gi are free. Try again later, or pick a cluster of your own."
 
 func TestHostedLabAboveDefaultWaitsForAnApprover(t *testing.T) {
 	f := hostedFx(t)
@@ -219,7 +219,7 @@ func TestHostedLabOverTheCeilingOrWithoutRoomIsRefused(t *testing.T) {
 	}
 
 	f.sizeLab(t, content.LabResources{})
-	fillCluster(t, f, "7", "30Gi") // the node has 8 CPU and 32Gi
+	fillCluster(t, f, "7500m", "31Gi") // the node has 8 CPU and 32Gi
 	_, err = f.s.Start(ctx, f.other, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext})
 	if !errors.Is(err, apperr.Conflict) || !strings.HasPrefix(err.Error(), noRoomMsg) {
 		t.Fatalf("no room: %v", err)
@@ -257,7 +257,7 @@ func TestHostedLabCapacityViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := ml.Capacity
-	if c == nil || c.Requested.Memory != "4Gi" || c.Requested.CPU != "1500m" || c.Requested.Pods != "40" || c.Ceiling.Memory != "8Gi" ||
+	if c == nil || c.Requested.Memory != "4Gi" || c.Requested.CPU != "750m" || c.Requested.Pods != "40" || c.Ceiling.Memory != "8Gi" ||
 		c.Ceiling.Storage != "50Gi" || !c.Fits || c.Cluster != nil {
 		t.Fatalf("trainee's lobby: %+v", c)
 	}
@@ -284,7 +284,7 @@ func TestHostedLabCapacityViews(t *testing.T) {
 	}
 	c = list[i].Capacity
 	if c == nil || c.Requested.Memory != "4Gi" || c.Fits || c.Cluster == nil || c.Cluster.Labs != (ResourcePair{7000, 30 * gi}) ||
-		c.Cluster.HostedRunning != 1 || c.Cluster.HostedMax != 2 {
+		c.Cluster.HostedRunning != 0 || c.Cluster.HostedMax != 2 { // a request waiting for an approver holds no slot
 		t.Fatalf("the request card: %+v", c)
 	}
 	ml, err = f.s.ModuleLab(ctx, f.u, "forge", "forge-101", "03-cluster-heat")
@@ -302,7 +302,8 @@ func TestHostedLabCapacityFlags(t *testing.T) {
 	}{
 		{content.LabResources{}, false, false},
 		{content.LabResources{Memory: "4Gi"}, true, false},
-		{content.LabResources{Storage: "60Gi"}, false, true},
+		{content.LabResources{Storage: "60Gi"}, true, true},
+		{content.LabResources{Storage: "20Gi"}, true, false},
 		{content.LabResources{CPU: "6"}, true, true},
 	} {
 		f.sizeLab(t, tc.size)
@@ -337,4 +338,120 @@ func TestHostedLabWhenTheClusterCantBeRead(t *testing.T) {
 	if got := f.waitState(t, f.u, pending.ID, Failed); got.Error != msg {
 		t.Fatalf("an approved lab's error: %q", got.Error)
 	}
+}
+
+// A request waiting for an approver holds no slot; approving it takes one, and is refused while the cluster is full.
+func TestHostedApprovalTakesASlot(t *testing.T) {
+	f := hostedFx(t)
+	ctx := context.Background()
+	f.sizeLab(t, content.LabResources{Memory: "4Gi"}) // above the default: waits for an approver
+	pending, err := f.s.Start(ctx, f.u, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext})
+	if err != nil || pending.State != PendingApproval {
+		t.Fatalf("%+v %v", pending, err)
+	}
+	f.sizeLab(t, content.LabResources{})
+	for _, u := range []*auth.User{f.other, f.leader} { // two default labs fill both slots beside the request
+		if v, err := f.s.Start(ctx, u, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext}); err != nil || v.State != Provisioning {
+			t.Fatalf("a pending request must not hold a slot: %+v %v", v, err)
+		}
+	}
+	_, err = f.s.Decide(ctx, f.leader, pending.ID, true, "")
+	const want = "Crucible's cluster is full right now (2 labs running). Approve it again when a lab ends."
+	if !errors.Is(err, apperr.Conflict) || !strings.HasPrefix(err.Error(), want) {
+		t.Fatalf("approving into a full cluster: %v", err)
+	}
+	if v, _ := f.s.Get(ctx, f.u, pending.ID); v.State != PendingApproval {
+		t.Fatalf("the refused request must stay pending: %s", v.State)
+	}
+	if _, err := f.s.DB.Exec(ctx, `UPDATE lab_instances SET state = 'failed' WHERE user_id = $1`, f.other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := f.s.Decide(ctx, f.leader, pending.ID, true, ""); err != nil || st != Provisioning {
+		t.Fatalf("approving once a slot is free: %s %v", st, err)
+	}
+}
+
+// An approval and a start racing for the last slot: exactly one gets it.
+func TestHostedApprovalAndStartRaceForTheLastSlot(t *testing.T) {
+	f := hostedFx(t)
+	ctx := context.Background()
+	f.sizeLab(t, content.LabResources{Memory: "4Gi"})
+	pending, err := f.s.Start(ctx, f.u, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext})
+	if err != nil || pending.State != PendingApproval {
+		t.Fatalf("%+v %v", pending, err)
+	}
+	f.sizeLab(t, content.LabResources{})
+	f.hostedRow(t, f.admin, "03-cluster-heat", Ready)
+	var approveErr, startErr error
+	var wg sync.WaitGroup
+	gate := make(chan struct{})
+	wg.Go(func() { <-gate; _, approveErr = f.s.Decide(ctx, f.leader, pending.ID, true, "") })
+	wg.Go(func() {
+		<-gate
+		_, startErr = f.s.Start(ctx, f.other, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext})
+	})
+	close(gate)
+	wg.Wait()
+	if (approveErr == nil) == (startErr == nil) {
+		t.Fatalf("exactly one may take the last slot: approve %v, start %v", approveErr, startErr)
+	}
+	for _, err := range []error{approveErr, startErr} {
+		if err != nil && (!errors.Is(err, apperr.Conflict) || !strings.Contains(err.Error(), "Crucible's cluster is full right now (2 labs running).")) {
+			t.Fatalf("the loser must be told the cluster is full: %v", err)
+		}
+	}
+	var n int
+	if err := f.s.DB.QueryRow(ctx, hostedCountSQL, HostedContext).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("slots held: %d %v", n, err)
+	}
+}
+
+// A double click on the last slot gets the lab the first click started, not "full".
+func TestHostedDoubleClickOnTheLastSlotGetsTheLab(t *testing.T) {
+	f := hostedFx(t)
+	ctx := context.Background()
+	f.hostedRow(t, f.leader, "03-cluster-heat", Ready)
+	for range 5 { // both clicks usually pass the "already has one" check before either inserts
+		var wg sync.WaitGroup
+		views := make([]*View, 2)
+		errs := make([]error, 2)
+		gate := make(chan struct{})
+		for i := range 2 {
+			wg.Go(func() {
+				<-gate
+				views[i], errs[i] = f.s.Start(ctx, f.u, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext})
+			})
+		}
+		close(gate)
+		wg.Wait()
+		if errs[0] != nil || errs[1] != nil || views[0].ID != views[1].ID {
+			t.Fatalf("a double click: %v %v", errs, views)
+		}
+		if _, err := f.s.DB.Exec(ctx, `UPDATE lab_instances SET state = 'failed' WHERE id = $1`, views[0].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A hosted lab gets 30 minutes of provisioning before the sweep calls it hung (it may take 25).
+func TestHostedProvisionIsNotSweptAsHungEarly(t *testing.T) {
+	f := hostedFx(t)
+	ctx := context.Background()
+	in := f.hostedRow(t, f.leader, "03-cluster-heat", Provisioning)
+	if _, err := f.s.DB.Exec(ctx, `UPDATE lab_instances SET created_at = $2 WHERE id = $1`, in.ID, f.clk.Now().Add(-28*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Sweep(ctx)
+	if v, _ := f.s.Get(ctx, f.leader, in.ID); v.State != Provisioning {
+		t.Fatalf("28 minutes is not hung: %s", v.State)
+	}
+	f.clk.Add(3 * time.Minute)
+	f.s.Sweep(ctx)
+	for range 300 {
+		if v, _ := f.s.Get(ctx, f.leader, in.ID); v.State != Provisioning {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("31 minutes of provisioning is hung")
 }

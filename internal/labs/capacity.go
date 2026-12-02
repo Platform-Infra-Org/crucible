@@ -146,10 +146,11 @@ func CheckFit(r Resources, c Capacity) error {
 		fmtCPU(need.CPUMilli), fmtGi(need.MemoryBytes), fmtCPU(c.Free.CPUMilli), fmtGi(c.Free.MemoryBytes))
 }
 
-// AboveDefault: the lab reserves more CPU or memory than a lab that sets no size, so an approver decides.
+// AboveDefault: any part of the lab's size is more than a lab that sets none, so an approver decides.
 func AboveDefault(r Resources) bool {
 	d := DefaultResources()
-	return r.CPU.Cmp(d.CPU) > 0 || r.Memory.Cmp(d.Memory) > 0
+	return r.CPU.Cmp(d.CPU) > 0 || r.Memory.Cmp(d.Memory) > 0 || r.CPULimit.Cmp(d.CPULimit) > 0 ||
+		r.MemoryLimit.Cmp(d.MemoryLimit) > 0 || r.Storage.Cmp(d.Storage) > 0 || r.Pods > d.Pods
 }
 
 func fmtCPU(milli int64) string { return trimFloat(float64(milli)/1000) + " CPU" }

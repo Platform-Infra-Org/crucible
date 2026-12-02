@@ -205,10 +205,17 @@ type LabResources struct {
 }
 
 // DefaultLabResources are the sizes a lab gets for any field it leaves out (pods: DefaultLabPods).
-var DefaultLabResources = map[string]string{"cpu": "1500m", "memory": "3Gi", "cpu_limit": "8", "memory_limit": "8Gi", "storage": "10Gi"}
+// Three default labs fit beside Crucible on the default t3a.xlarge: 4000m − 500m system − 750m Crucible ≥ 3 × 750m.
+var DefaultLabResources = map[string]string{"cpu": "750m", "memory": "2Gi", "cpu_limit": "8", "memory_limit": "8Gi", "storage": "10Gi"}
 
 // DefaultLabPods is the pod count of a lab that sets none.
 const DefaultLabPods = 40
+
+// MinLabResources and MinLabPods are the least a lab may set: what its vCluster, the vCluster's CoreDNS and the
+// toolbox need before the lab's own charts.
+var MinLabResources = map[string]string{"cpu": "250m", "memory": "768Mi"}
+
+const MinLabPods = 5
 
 func (r *LabResources) field(name string) string {
 	return map[string]string{"cpu": r.CPU, "memory": r.Memory, "cpu_limit": r.CPULimit, "memory_limit": r.MemoryLimit, "storage": r.Storage}[name]

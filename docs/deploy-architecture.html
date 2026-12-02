@@ -1217,7 +1217,7 @@ body { margin: 0; }
       <table>
         <thead><tr><th scope="col">Object in <code>lab-&lt;id&gt;</code></th><th scope="col">What it does</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Namespace, quotas <code>lab-quota</code> and <code>lab-reserved-priorities</code>, limits <code>lab-limits</code></th><td>Labelled <code>crucible.io/lab</code>, Pod Security baseline always (no privileged, <code>hostNetwork</code> or <code>hostPath</code> pod, even on a dev cluster). No pod may run at <code>crucible-platform</code> or a system priority (a quota of zero pods at those classes, in every <code>lab-*</code> namespace). At most 40 pods, 1.5 CPU and 3 GiB requested, 8 CPU and 8 GiB of limits, 10 GiB of volumes; no <code>LoadBalancer</code> or <code>NodePort</code> services, which would open a port on the node.</td></tr>
+          <tr><th scope="row">Namespace, quotas <code>lab-quota</code> and <code>lab-reserved-priorities</code>, limits <code>lab-limits</code></th><td>Labelled <code>crucible.io/lab</code>, Pod Security baseline always (no privileged, <code>hostNetwork</code> or <code>hostPath</code> pod, even on a dev cluster). No pod may run at <code>crucible-platform</code> or a system priority (a quota of zero pods at those classes, in every <code>lab-*</code> namespace). At most 40 pods, 0.75 CPU and 2 GiB requested, 8 CPU and 8 GiB of limits, 10 GiB of volumes; no <code>LoadBalancer</code> or <code>NodePort</code> services, which would open a port on the node.</td></tr>
           <tr><th scope="row">NetworkPolicies <code>lab-default-deny</code>, <code>lab-control-api</code></th><td>Pods talk to each other, DNS and the internet, never private ranges or the metadata service once the policy applies. A new pod is unpoliced for its first 2 to 3 seconds; Crucible's installer and toolbox wait that out; the vCluster's own pod <code>vc</code> and the pods made inside the vCluster don't. In that window such a pod could reach another lab's pod, the node, or the host's Kubernetes API without credentials; the metadata service answers it no token, because the node's hop limit is 1 (<a href="#imds">IMDS</a>). Only pods labelled <code>crucible.io/part=control</code> may also reach the Kubernetes API, at the one address read from <code>default/kubernetes</code>.</td></tr>
           <tr><th scope="row">ServiceAccount and RoleBinding <code>vcluster-installer</code></th><td>The installer's identity, bound to ClusterRole <code>crucible-vcluster</code> in this namespace only.</td></tr>
           <tr><th scope="row">Pod <code>vcluster-installer</code></th><td>Runs <code>helm upgrade --install</code> of the vCluster chart baked into the toolbox image; the chart adds the vCluster's own account, Role, services, secrets and its Deployment <code>vc</code>.</td></tr>
@@ -1238,17 +1238,18 @@ body { margin: 0; }
         it to one. Anyone else may only leave it as it was. A trainee's pod synced out of the vCluster is refused with
         <i>only Crucible may mark a lab pod as part of the lab's control plane</i>.</p></div>
       <div><h3>Room on the node</h3><p>Labs can never crowd out Crucible or each other, in three ways. Each lab is held by
-        its quota and limits (above): up to 1.5 CPU and 3 GiB requested. At most <code>hosted_cluster_max_labs</code>
+        its quota and limits (above): up to 0.75 CPU and 2 GiB requested unless its author sizes it. At most <code>hosted_cluster_max_labs</code>
         (Helm <code>hostedClusterLabs.maxLabs</code>, default 3) hosted labs run at once: the server counts them under a lock
-        when one starts, labs waiting or still being removed included, and refuses the next with <i>Crucible's cluster is full
+        when one starts or is approved, labs being made, running or still being removed included (a request waiting for an
+        approver holds none), and refuses the next with <i>Crucible's cluster is full
         right now (3 labs running). Try again later, or pick a cluster of your own.</i> Labs on trainees' own clusters don't
         count. And the API, Postgres and the backup job run at PriorityClass <code>crucible-platform</code> (value 1000000)
         with Guaranteed QoS, so a lab pod can never keep them from scheduling, and under memory pressure lab pods go first. No lab
         pod may take that class or a system one: the quota <code>lab-reserved-priorities</code> allows zero such pods.</p>
-        <p>On the default <code>t3a.xlarge</code> (4 vCPU, 16 GiB) three labs fit by memory. Most ask for far less than their
-        whole quota; three that each ask for all of their CPU don't fit, and a lab whose pods find no room for two minutes fails
-        to start with <i>the lab cluster has no room for another lab right now</i>. A bigger <code>instance_type</code> makes
-        more room; raise the cap with it (<a href="aws-deploy.html#hosted">sizing it</a>).</p></div>
+        <p>On the default <code>t3a.xlarge</code> (4 vCPU, 16 GiB) three default labs fit: 4 vCPU less 0.5 for k3s and 0.75
+        for Crucible leaves 2.75, and each lab reserves 0.75. A lab that doesn't fit what is free is refused when it starts, naming
+        what it needs and what is free. A bigger <code>instance_type</code> makes more room; raise the cap with it
+        (<a href="aws-deploy.html#hosted">sizing it</a>).</p></div>
       <div><h3>Sizes, the ceiling and the fit</h3><p>An author may size a lab in <code>lab.yaml</code>
         (<code>cluster.resources</code>); the quota follows it. The operator sets the most one lab may ask for,
         <code>hosted_cluster_max_lab</code> (Helm <code>hostedClusterLabs.maxLab</code>, default 4 CPU and 8 GiB reserved,

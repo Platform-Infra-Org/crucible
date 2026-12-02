@@ -339,7 +339,10 @@ func TestClusterLabRules(t *testing.T) {
 		"memory over limit":          {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory: 8Gi, memory_limit: 4Gi}\n", "")}, "memory (8Gi) is more than memory_limit"},
 		"memory over default limit":  {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory: 10Gi}\n", "")}, "memory (10Gi) is more than memory_limit"},
 		"cpu over default limit":     {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {cpu: \"10\"}\n", "")}, "cpu (10) is more than cpu_limit"},
-		"limit under default memory": {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory_limit: 2Gi}\n", "")}, "memory (3Gi) is more than memory_limit"},
+		"limit under default memory": {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory_limit: 1Gi}\n", "")}, "memory (2Gi) is more than memory_limit"},
+		"pods under the floor":       {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 4}\n", "")}, "cluster.resources.pods: 4 is less than 5"},
+		"cpu under the floor":        {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {cpu: 200m}\n", "")}, "cluster.resources.cpu: 200m is less than 250m"},
+		"memory under the floor":     {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory: 512Mi}\n", "")}, "cluster.resources.memory: 512Mi is less than 768Mi"},
 		"pods zero":                  {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 0}\n", "")}, "cluster.resources.pods"},
 		"pods 201":                   {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 201}\n", "")}, "cluster.resources.pods"},
 		"timeouts over 12m": {map[string]string{"modules/m1/lab/lab.yaml": labWith("cluster:\n  charts:\n    - {name: a, path: charts/shop}\n    - {name: b, path: charts/shop}\n    - {name: c, path: charts/shop}\n", "")},
@@ -368,6 +371,10 @@ func TestClusterLabResourcesAccepted(t *testing.T) {
 		"terminals: [{name: shell}]\ntasks:\n  - id: t1\n    instructions: tasks/t1.md\n    check: {script: checks/t1.sh}\n"
 	if _, probs := Load(clusterTree(t, map[string]string{"modules/m1/lab/lab.yaml": lab})); len(probs) > 0 {
 		t.Fatalf("a valid size: %v", probs)
+	}
+	floor := strings.Replace(lab, "{cpu: 2, memory: 6Gi, cpu_limit: 8, memory_limit: 12Gi, storage: 20Gi, pods: 60}", "{cpu: 250m, memory: 768Mi, pods: 5}", 1)
+	if _, probs := Load(clusterTree(t, map[string]string{"modules/m1/lab/lab.yaml": floor})); len(probs) > 0 {
+		t.Fatalf("the smallest size: %v", probs)
 	}
 }
 

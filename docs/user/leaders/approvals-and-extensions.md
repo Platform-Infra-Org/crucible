@@ -30,7 +30,9 @@ value (CPU and memory reserved and limited, pods, storage): what it asks for bes
 *Over the limit* on any value past it. Last, the room: what the lab reserves against what is free now, then CPU and
 memory reserved by labs, by Crucible, by the system, and free, each a captioned meter with "x of y", plus how many
 hosted labs are running. Add a note if you like, then
-**Approve** or **Reject**. An approved lab starts at once; the trainee gets an email either way.
+**Approve** or **Reject**. An approved lab starts at once; the trainee gets an email either way. A lab on Crucible's
+cluster takes one of its few slots only once you approve it: when they are all taken, Approve says *Crucible's cluster
+is full right now (3 labs running). Approve it again when a lab ends.* and the request waits.
 
 You can't approve while labs are paused or the training's schedule window is closed.
 

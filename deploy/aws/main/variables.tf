@@ -237,7 +237,7 @@ variable "hosted_cluster_labs" {
 variable "hosted_cluster_max_labs" {
   type        = number
   default     = 3
-  description = "At most this many hosted cluster labs run at once; a start past it is refused. Each lab requests about 3 GiB, so the default t3a.xlarge (16 GiB) fits 3 beside Crucible."
+  description = "At most this many hosted cluster labs run at once; a start past it is refused. Each lab requests 750m CPU and 2 GiB by default, so the default t3a.xlarge (4 vCPU) fits 3 beside Crucible."
   validation {
     condition     = var.hosted_cluster_max_labs >= 1 && floor(var.hosted_cluster_max_labs) == var.hosted_cluster_max_labs
     error_message = "hosted_cluster_max_labs must be a positive whole number."

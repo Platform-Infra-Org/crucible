@@ -887,18 +887,18 @@ hosted_cluster_labs = true</code></pre></div>
         <p>You see <code>vcluster-installer</code> <code>Completed</code>, the vCluster's <code>vc-…</code> pod and <code>lab</code> <code>Running</code>, and the
           pods of the lab's charts, synced out of the vCluster. The terminal opens in the toolbox. Ending the lab deletes the namespace.</p></li>
     </ol>
-    <div class="note"><p><strong>Room on the node.</strong>A lab asks for 1.5 CPU and 3 GiB unless its author sizes it. Size
-      <code>hosted_cluster_max_labs</code> to the node's memory at about 3 GiB a lab: the default <code>t3a.xlarge</code> has 16 GiB, and
-      after k3s, Crucible and Postgres that is 3 labs, the default. A bigger <code>instance_type</code> takes more: raise the cap with it,
+    <div class="note"><p><strong>Room on the node.</strong>A lab asks for 0.75 CPU and 2 GiB unless its author sizes it. Size
+      <code>hosted_cluster_max_labs</code> to the node's CPU at 0.75 a lab: the default <code>t3a.xlarge</code> has 4 vCPU, and after
+      k3s (0.5) and Crucible (0.75) that is 3 labs, the default. A bigger <code>instance_type</code> takes more: raise the cap with it,
       then <code>crucible aws up</code>. Past the cap a trainee sees <span class="out">Crucible's cluster is full right now (3 labs running). Try
-      again later, or pick a cluster of your own.</span> Under the cap, labs that each ask for all their CPU can still run out (three
-      want 4.5 of the 4 vCPU); the last then fails after two minutes with <span class="out">the lab cluster has no room for another lab right
-      now</span>. Crucible itself never waits for room: its pods run at a higher priority (<a href="deploy-architecture.html#hosted">why</a>).</p>
+      again later, or pick a cluster of your own.</span> Under the cap, a lab that doesn't fit what is free (bigger labs, or
+      AWS lab workspaces on the same node) is refused at start with <span class="out">Crucible's cluster doesn't have room for this lab
+      right now</span>. Crucible itself never waits for room: its pods run at a higher priority (<a href="deploy-architecture.html#hosted">why</a>).</p>
       <p>Check it: <code>sudo k3s kubectl get priorityclass crucible-platform</code> shows value <code>1000000</code>, and
         <code>sudo k3s kubectl -n crucible get pods -o custom-columns=NAME:.metadata.name,PRIORITY:.spec.priority</code> shows
         <code>1000000</code> for <code>crucible-…</code> and <code>postgres-0</code>.</p></div>
-    <div class="note"><p><strong>Bigger labs.</strong>An author may give a lab more room. A lab that asks for more CPU or memory
-      than the default waits for an approver, like a paid request; one above <code>hosted_cluster_max_lab</code> is refused with
+    <div class="note"><p><strong>Bigger labs.</strong>An author may give a lab more room. A lab that asks for more than the default
+      in any value (CPU, memory, their limits, storage or pods) waits for an approver, like a paid request; one above <code>hosted_cluster_max_lab</code> is refused with
       <span class="out">This lab asks for 12Gi of memory; Crucible's cluster allows at most 8Gi per lab. Tell the training's editors.</span>
       At each start, and again when an approved lab starts, Crucible reads the node: what is allocatable, less what the
       <code>lab-*</code> quotas, its own pods and the system reserve (<code>hostedClusterLabs.systemReserve</code>, 500m and 1 GiB for

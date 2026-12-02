@@ -511,6 +511,11 @@ func (s *Service) provisionLog(ctx context.Context, labID string) ([]string, err
 	})
 }
 
+// live: the trainee has this lab, or is waiting for it; a Start returns it rather than starting another.
+func live(in *Instance) bool {
+	return in != nil && slices.Contains([]State{PendingApproval, Provisioning, Ready, Asleep, Waking}, in.State)
+}
+
 func (s *Service) active(ctx context.Context, userID int64, team, training, module string) (*Instance, error) {
 	inst, err := scanInst(s.DB.QueryRow(ctx, `SELECT `+instCols+` FROM lab_instances
 		WHERE user_id = $1 AND team = $2 AND training = $3 AND module = $4 ORDER BY created_at DESC LIMIT 1`,
@@ -794,7 +799,7 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 	}
 	if inst, err := s.active(ctx, u.ID, team, training, module); err != nil {
 		return nil, err
-	} else if inst != nil && (slices.Contains([]State{PendingApproval, Provisioning, Ready, Asleep, Waking}, inst.State)) {
+	} else if live(inst) {
 		return s.view(ctx, inst)
 	}
 	cr, isCluster := r.(contextRunner)
@@ -837,15 +842,18 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 		err = s.insert(ctx, inst)
 	}
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // a concurrent Start won the race
-		existing, err := s.active(ctx, u.ID, team, training, module)
-		if err != nil {
-			return nil, err
-		}
-		if existing == nil {
+	// A concurrent Start won the race; for a hosted lab it may have taken the last slot, so "full" means it too.
+	if raced := errors.As(err, &pgErr) && pgErr.Code == "23505"; raced || hosted != nil && errors.Is(err, apperr.Conflict) {
+		existing, aerr := s.active(ctx, u.ID, team, training, module)
+		switch {
+		case aerr != nil:
+			return nil, aerr
+		case raced && existing != nil, live(existing): // a double click gets the lab its first click started
+			return s.view(ctx, existing)
+		case raced:
 			return nil, apperr.Wrap(apperr.Conflict, "the lab is changing state; try again")
 		}
-		return s.view(ctx, existing)
+		return nil, err
 	}
 	if err != nil {
 		return nil, err
@@ -862,28 +870,39 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 	return s.view(ctx, inst)
 }
 
-// hostedCountSQL counts the labs that hold a slot on Crucible's cluster ($1 HostedContext).
+// hostedCountSQL counts the labs that hold a slot on Crucible's cluster ($1 HostedContext): those being made, running
+// or being removed. A request waiting for an approver holds none; its approval takes one (Decide).
 const hostedCountSQL = `SELECT count(*) FROM lab_instances WHERE runtime = 'cluster' AND cluster_context = $1
-	AND state NOT IN ('destroyed', 'failed', 'rejected', 'expired')`
+	AND state IN ('provisioning', 'ready', 'destroying')`
 
-// insertHosted inserts a lab on Crucible's cluster unless max of them already hold a slot there (spec 2026-12-01,
-// Decisions: cluster capacity). The lock makes the count and the insert one step, so two starts can't share the last
-// slot. A lab waiting for approval or still being removed holds its slot.
+// hostedSlot takes the lock on Crucible's cluster's slots for tx and says how many are held; "" when one is free, else
+// why not (spec 2026-12-01, Decisions: cluster capacity). Under the lock, counting and taking a slot are one step, so
+// two starts, or a start and an approval, can't share the last slot.
+func hostedSlot(ctx context.Context, tx pgx.Tx, max int) (full bool, n int, err error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('crucible:hosted-labs'))`); err != nil {
+		return false, 0, err
+	}
+	if err := tx.QueryRow(ctx, hostedCountSQL, HostedContext).Scan(&n); err != nil {
+		return false, 0, err
+	}
+	return n >= max, n, nil
+}
+
+// insertHosted inserts a lab on Crucible's cluster; one that starts now (not waiting for an approver) needs a free slot.
 func (s *Service) insertHosted(ctx context.Context, in *Instance, max int) error {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('crucible:hosted-labs'))`); err != nil {
-		return err
-	}
-	var n int
-	if err := tx.QueryRow(ctx, hostedCountSQL, HostedContext).Scan(&n); err != nil {
-		return err
-	}
-	if n >= max {
-		return apperr.Wrap(apperr.Conflict, fmt.Sprintf("Crucible's cluster is full right now (%d labs running). Try again later, or pick a cluster of your own.", n))
+	if in.State != PendingApproval {
+		full, n, err := hostedSlot(ctx, tx, max)
+		if err != nil {
+			return err
+		}
+		if full {
+			return apperr.Wrap(apperr.Conflict, fmt.Sprintf("Crucible's cluster is full right now (%d labs running). Try again later, or pick a cluster of your own.", n))
+		}
 	}
 	if err := insertInstance(ctx, tx, in); err != nil {
 		return err
@@ -925,7 +944,7 @@ func provisionTimeout(inst *Instance) time.Duration {
 	case inst.Runtime == "aws":
 		return 60 * time.Minute // sweep: hung after 65
 	case inst.Runtime == "cluster" && inst.ClusterContext == HostedContext:
-		return 10*time.Minute + content.MaxChartTimeouts + 3*time.Minute // 25m; sweep: hung after 25
+		return 10*time.Minute + content.MaxChartTimeouts + 3*time.Minute // 25m; sweep: hung after 30
 	}
 	return 15 * time.Minute // sweep: hung after 15
 }
@@ -1648,11 +1667,11 @@ func (s *Service) Sweep(ctx context.Context) {
 		   OR (state = 'ready' AND (ends_at <= $1 OR last_activity_at + idle_timeout_s * interval '1 second' <= $1))
 		   OR (state = 'provisioning' AND coalesce(decided_at, created_at) < $1 -
 		       CASE WHEN runtime = 'aws' THEN interval '65 minutes'
-		            WHEN runtime = 'cluster' AND cluster_context = 'crucible-hosted' THEN interval '25 minutes'
+		            WHEN runtime = 'cluster' AND cluster_context = $2 THEN interval '30 minutes'
 		            ELSE interval '15 minutes' END)
 		   OR (state = 'destroying' AND destroyed_at < $1 -
 		       CASE runtime WHEN 'aws' THEN interval '70 minutes' WHEN 'cluster' THEN interval '12 minutes' ELSE interval '10 minutes' END)
-		   OR (state = 'pending_approval' AND escalate_at <= $1)`, now)
+		   OR (state = 'pending_approval' AND escalate_at <= $1)`, now, HostedContext)
 	if err != nil {
 		s.Log.Error("lab sweep query failed", "err", err)
 		return
@@ -1792,7 +1811,7 @@ func (s *Service) ReconcileAgent(ctx context.Context, userID int64, liveIDs []st
 	}
 	rows, err := s.DB.Query(ctx, `SELECT `+instCols+` FROM lab_instances
 		WHERE user_id = $1 AND runtime IN ('local', 'cluster') AND state IN ('provisioning', 'ready')
-		  AND NOT (runtime = 'cluster' AND cluster_context = 'crucible-hosted')`, userID) // the laptop never has a hosted lab
+		  AND NOT (runtime = 'cluster' AND cluster_context = $2)`, userID, HostedContext) // the laptop never has a hosted lab
 	if err != nil {
 		s.Log.Error("agent reconcile query failed", "user", userID, "err", err)
 		return

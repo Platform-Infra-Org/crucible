@@ -511,6 +511,15 @@ func (s *Service) Decide(ctx context.Context, u *auth.User, labID string, approv
 		if _, err := s.runner(inst.Runtime); err != nil {
 			return "", err // stays pending: nothing can provision it
 		}
+		if cl, ok := s.Runners[inst.Runtime].(ClusterLabRunner); ok && cl.Hosted != nil && isHosted(inst) {
+			full, n, err := hostedSlot(ctx, tx, cl.maxHosted()) // held until the approval commits
+			if err != nil {
+				return "", err
+			}
+			if full {
+				return "", apperr.Wrap(apperr.Conflict, fmt.Sprintf("Crucible's cluster is full right now (%d labs running). Approve it again when a lab ends.", n))
+			}
+		}
 		next = Provisioning
 	}
 	action := "lab.reject"

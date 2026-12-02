@@ -23,7 +23,7 @@ func hostedFixture(t *testing.T) hostedObjects {
 func TestHostedQuotaAndLimits(t *testing.T) {
 	o := hostedFixture(t)
 	want := map[corev1.ResourceName]string{"pods": "40", "services": "30", "services.loadbalancers": "0", "services.nodeports": "0",
-		"persistentvolumeclaims": "5", "requests.storage": "10Gi", "requests.cpu": "1500m", "requests.memory": "3Gi",
+		"persistentvolumeclaims": "5", "requests.storage": "10Gi", "requests.cpu": "750m", "requests.memory": "2Gi",
 		"limits.cpu": "8", "limits.memory": "8Gi", "limits.ephemeral-storage": "20Gi"}
 	hard := o.Quota.Spec.Hard
 	if len(hard) != len(want) {
@@ -176,7 +176,7 @@ func TestHostedQuotaFollowsLabSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := o.Quota.Spec.Hard
-	for name, want := range map[corev1.ResourceName]string{corev1.ResourceRequestsMemory: "6Gi", corev1.ResourceLimitsMemory: "12Gi", corev1.ResourcePods: "60", corev1.ResourceRequestsCPU: "1500m", corev1.ResourceRequestsStorage: "10Gi"} {
+	for name, want := range map[corev1.ResourceName]string{corev1.ResourceRequestsMemory: "6Gi", corev1.ResourceLimitsMemory: "12Gi", corev1.ResourcePods: "60", corev1.ResourceRequestsCPU: "750m", corev1.ResourceRequestsStorage: "10Gi"} {
 		if got := h[name]; got.Cmp(resource.MustParse(want)) != 0 {
 			t.Errorf("%s = %s, want %s", name, got.String(), want)
 		}

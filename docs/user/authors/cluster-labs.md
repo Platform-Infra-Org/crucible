@@ -72,7 +72,7 @@ toolbox and checks run on Crucible's side, and ending the lab deletes the virtua
   them. Use a `ClusterIP` service and reach it from the toolbox (`kubectl port-forward`, or its DNS name).
 - **Images must be pullable from Crucible's node.** Name images from registries the install can reach (the
   install's firewall may allow only some); an image only on the trainee's laptop won't do.
-- **Room is limited.** A lab, its virtual cluster and toolbox included, shares 1.5 CPUs and 3 GiB of memory in
+- **Room is limited.** A lab, its virtual cluster and toolbox included, shares 0.75 CPU and 2 GiB of memory in
   requests, 40 pods, and 5 volume claims of 10 GiB in all. A container that names no resources asks for 50m CPU and
   64 MiB and may use 500m and 512 MiB; none may use more than 2 CPUs and 2 GiB. Pods past these are refused, so the
   chart's install times out. When Crucible's node itself is full, the lab fails to start with a "no room" message.
@@ -82,16 +82,18 @@ toolbox and checks run on Crucible's side, and ending the lab deletes the virtua
   ```yaml
   cluster:
     resources:
-      cpu: 1500m          # CPU the lab asks for in all (default 1500m)
-      memory: 3Gi         # memory it asks for (default 3Gi)
+      cpu: 750m           # CPU the lab asks for in all (default 750m, at least 250m)
+      memory: 2Gi         # memory it asks for (default 2Gi, at least 768Mi)
       cpu_limit: 8        # most CPU it may use (default 8)
       memory_limit: 8Gi   # most memory it may use (default 8Gi)
       storage: 10Gi       # volume space (default 10Gi)
-      pods: 40            # 1 to 200 (default 40)
+      pods: 40            # 5 to 200 (default 40)
   ```
 
   This sizes labs on Crucible's cluster only; labs on the trainee's own cluster ignore it. A request must not be more
-  than its limit. A lab that asks for more CPU or memory than the default waits for an approver. One above the
+  than its limit. The virtual cluster, its DNS and the toolbox need 250m CPU, 768Mi and 5 pods
+  of any lab, so `crucible lint` refuses less, naming the field and the floor. A lab that asks for more than the default
+  in any value (CPU, memory, either limit, storage or pods) waits for an approver. One above the
   install's ceiling for a single lab (4 CPU, 8Gi, limits of 16 CPU and 16Gi, 100 pods and 50Gi of storage unless the
   install changes it) is refused, naming the value: *This lab asks for 12Gi of memory; Crucible's cluster allows at
   most 8Gi per lab. Tell the training's editors.* A lab whose CPU and memory don't fit what the cluster has free right

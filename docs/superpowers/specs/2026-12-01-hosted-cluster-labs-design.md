@@ -47,7 +47,7 @@ Created by Crucible, in this order (the first four exactly as today's lab namesp
    cluster that runs workspace labs privileged: nothing hosted needs privilege, so `hostNetwork`, `hostPath` and
    privileged pods synced out of the vCluster are refused).
 2. **ResourceQuota** `lab-quota`: `pods: 40`, `services: 30`, `services.loadbalancers: 0`, `services.nodeports: 0`,
-   `persistentvolumeclaims: 5`, `requests.storage: 10Gi`, `requests.cpu: 1500m`, `requests.memory: 3Gi`,
+   `persistentvolumeclaims: 5`, `requests.storage: 10Gi`, `requests.cpu: 750m`, `requests.memory: 2Gi`,
    `limits.cpu: "8"`, `limits.memory: 8Gi`, `limits.ephemeral-storage: 20Gi`. The two zeroes are a security rule:
    k3s's servicelb would publish a `LoadBalancer` on the node, and a `NodePort` opens a port on it.
    A second **ResourceQuota** `lab-reserved-priorities` holds `pods: 0` for the priority classes `crucible-platform`,
@@ -174,13 +174,14 @@ platform seed (the e2e suites stay as they are).
 ## 9. Lab sizes, capacity and approval (owner's request, 2026-12-02)
 
 **Authors choose a size.** A cluster lab may set `cluster.resources` in `lab.yaml`; anything left out takes the
-default, which is today's hosted quota:
+default (ruling 2026-12-02: `cpu 750m, memory 2Gi`, so the default cap of 3 fits the default `t3a.xlarge`:
+4000m − 500m system − 750m Crucible = 2750m ≥ 3 × 750m):
 
 ```yaml
 cluster:
   resources:
-    cpu: 1500m          # reserved for the lab (quota requests.cpu)       default 1500m
-    memory: 3Gi         # reserved (requests.memory)                       default 3Gi
+    cpu: 750m           # reserved for the lab (quota requests.cpu)       default 750m
+    memory: 2Gi         # reserved (requests.memory)                       default 2Gi
     cpu_limit: "8"      # most it may burst to (limits.cpu)                default 8
     memory_limit: 8Gi   # (limits.memory)                                  default 8Gi
     pods: 40            # pods in the lab, the vCluster's own included     default 40
@@ -188,7 +189,8 @@ cluster:
 ```
 
 `crucible lint` checks each value is a valid Kubernetes quantity, positive, a reservation no larger than its limit,
-and `pods` between 1 and 200. The block only sizes hosted labs; on a trainee's own cluster it is ignored (the
+and `pods` between 5 and 200; `cpu` must be at least 250m and `memory` at least 768Mi (the vCluster, its CoreDNS and
+the toolbox need that much), and the error names the field and the floor. The block only sizes hosted labs; on a trainee's own cluster it is ignored (the
 namespace there has no quota, as today). The quota of a hosted lab uses the lab's size; the zeroes for
 `LoadBalancer`/`NodePort` and the other fixed entries stay.
 
@@ -209,8 +211,13 @@ lab whose reservation does not fit what is free is refused (*Crucible's cluster 
 now: it needs 3 CPU and 6Gi of memory, and 1.2 CPU and 2.5Gi are free. Try again later, or pick a cluster of your
 own.*), and so is a start past `maxLabs`. The fit is checked again when an approved lab starts provisioning.
 
-**Approval.** A hosted lab of the default size or smaller starts at once (it costs $0). A larger one waits for an
-approver (tier `approver`, routed as today; a higher tier from other rules wins). The approver's request card and
+**Slots.** A hosted lab holds one of the `maxLabs` slots while it is provisioning, ready or being removed; a request
+waiting for an approver holds none. Approving one takes a slot under the same lock a start uses: when the cluster is
+full, the approval is refused with *Crucible's cluster is full right now (N labs running). Approve it again when a
+lab ends.* and the request stays pending. Two clicks of the same trainee racing for the last slot get the one lab.
+
+**Approval.** A hosted lab of the default size or smaller starts at once (it costs $0). One above the default in
+any value (cpu, memory, cpu_limit, memory_limit, storage or pods) waits for an approver (tier `approver`, routed as today; a higher tier from other rules wins). The approver's request card and
 the lab's lobby show a **Resources** panel: what the lab asks for (reservation and limits, pods, storage) beside the
 per-lab ceiling, and the cluster now: allocatable, reserved by labs, by Crucible and by the system, free, as meters,
 plus *N of M hosted labs running*. The trainee's lobby shows the lab's size against the ceiling and whether it fits

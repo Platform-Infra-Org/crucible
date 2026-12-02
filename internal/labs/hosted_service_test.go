@@ -3,6 +3,7 @@ package labs
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,24 +16,28 @@ import (
 	ap "crucible/internal/agentproto"
 	"crucible/internal/apperr"
 	"crucible/internal/auth"
+	"crucible/internal/content"
+	"crucible/internal/rbac"
 )
 
 const fullMsg = "Crucible's cluster is full right now (2 labs running). Try again later, or pick a cluster of your own."
 
 // hostedFx is a service whose cluster labs run on Crucible's cluster (at most two at once) or on the trainee's own
-// kind-dev. Hosted installs never finish, so a started hosted lab stays provisioning until the test ends; trainee and
-// senior may both start the cluster lab.
+// kind-dev. Hosted installs never finish, so a started hosted lab stays provisioning until the test ends; trainee,
+// senior and leader may all start the cluster lab.
 func hostedFx(t *testing.T) *fx {
 	t.Helper()
 	f := setup(t, true)
 	f.completeFirstLab(t)
 	ctx := context.Background()
 	p := f.plat.Teams["forge"].Programs["forge-101"]
-	p.Access.Participants = append(p.Access.Participants, f.other.Email)
+	p.Access.Participants = append(p.Access.Participants, f.other.Email, f.leader.Email)
 	f.plat.Resolve()
 	for _, it := range [][2]string{{"01-welcome", "how-we-work"}, {"01-welcome", "quiz"}, {"02-first-lab", "before-the-lab"}, {"02-first-lab", "lab"}} {
-		if err := f.s.Learn.SetItem(ctx, f.other.ID, "forge", "forge-101", it[0], it[1], "complete", 1); err != nil {
-			t.Fatal(err)
+		for _, u := range []*auth.User{f.other, f.leader} {
+			if err := f.s.Learn.SetItem(ctx, u.ID, "forge", "forge-101", it[0], it[1], "complete", 1); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	agent, _ := agentFake(true, ap.KubeContext{Name: "kind-dev"})
@@ -132,5 +137,156 @@ func TestHostedLabsRaceForTheLastSlot(t *testing.T) {
 	}
 	if won != 1 || full != 1 || n != 2 {
 		t.Fatalf("won %d, refused %d, hosted labs %d", won, full, n)
+	}
+}
+
+// sizeLab gives the fixture's cluster lab a size of its own.
+func (f *fx) sizeLab(t *testing.T, r content.LabResources) {
+	t.Helper()
+	f.s.Learn.State().Trainings["forge-101@abc"].Module("03-cluster-heat").Lab.Cluster.Resources = &r
+}
+
+// fillCluster reserves cpu and memory in another lab's quota, leaving that much less free.
+func fillCluster(t *testing.T, f *fx, cpu, mem string) {
+	t.Helper()
+	cs := f.s.Runners["cluster"].(ClusterLabRunner).Hosted.Kube.Client
+	if _, err := cs.CoreV1().ResourceQuotas("lab-other").Create(context.Background(), quota("lab-other", cpu, mem), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const noRoomMsg = "Crucible's cluster doesn't have room for this lab right now: it needs 1.5 CPU and 3Gi of memory, and 1 CPU and 2Gi are free. Try again later, or pick a cluster of your own."
+
+func TestHostedLabAboveDefaultWaitsForAnApprover(t *testing.T) {
+	f := hostedFx(t)
+	ctx := context.Background()
+	start := func(u *auth.User, pick string) *View {
+		t.Helper()
+		v, err := f.s.Start(ctx, u, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: pick})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	tierOf := func(id string) (tier string) {
+		t.Helper()
+		if err := f.s.DB.QueryRow(ctx, `SELECT tier FROM lab_instances WHERE id = $1`, id).Scan(&tier); err != nil {
+			t.Fatal(err)
+		}
+		return tier
+	}
+	if v := start(f.u, HostedContext); v.State != Provisioning || tierOf(v.ID) != rbac.TierAuto {
+		t.Fatalf("a default-size hosted lab: %s %s", v.State, tierOf(v.ID))
+	}
+	f.sizeLab(t, content.LabResources{Memory: "4Gi"})
+	want := rbac.Checker{P: f.plat}.Route(rbac.TierApprover, "forge", "forge-101", f.other.Email)
+	if v := start(f.other, HostedContext); v.State != PendingApproval || tierOf(v.ID) != want {
+		t.Fatalf("a hosted lab above the default: %s %s, want %s", v.State, tierOf(v.ID), want)
+	}
+	if v := start(f.leader, "kind-dev"); v.State == PendingApproval || tierOf(v.ID) != rbac.TierAuto {
+		t.Fatalf("the trainee's own cluster ignores the size: %s %s", v.State, tierOf(v.ID))
+	}
+}
+
+// A tier from the estimate that is higher than approver stays.
+func TestHostedLabAboveDefaultKeepsAHigherTier(t *testing.T) {
+	f := hostedFx(t)
+	f.s.Estimators["cluster"] = FixedRates{"crucible-heat": 10} // 1h → $10: above tier1 $5
+	p, err := f.s.quote(context.Background(), f.plat, f.u, "forge", "forge-101", "03-cluster-heat", f.s.Learn.State().Trainings["forge-101@abc"].Module("03-cluster-heat").Lab, nil)
+	if err != nil || p.Tier == rbac.TierAuto || p.Tier == rbac.TierApprover {
+		t.Fatalf("the estimate's own tier: %+v %v", p, err)
+	}
+	f.sizeLab(t, content.LabResources{Memory: "4Gi"})
+	cl := f.s.Runners["cluster"].(ClusterLabRunner)
+	q, err := f.s.quote(context.Background(), f.plat, f.u, "forge", "forge-101", "03-cluster-heat", f.s.Learn.State().Trainings["forge-101@abc"].Module("03-cluster-heat").Lab, &cl)
+	if err != nil || q.Tier != p.Tier {
+		t.Fatalf("hosted above the default: %+v %v, want tier %s", q, err, p.Tier)
+	}
+}
+
+func TestHostedLabOverTheCeilingOrWithoutRoomIsRefused(t *testing.T) {
+	f := hostedFx(t)
+	ctx := context.Background()
+	f.sizeLab(t, content.LabResources{Memory: "12Gi"})
+	_, err := f.s.Start(ctx, f.u, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext})
+	if !errors.Is(err, apperr.Conflict) || !strings.HasPrefix(err.Error(), "This lab asks for 12Gi of memory; Crucible's cluster allows at most 8Gi per lab. Tell the training's editors.") {
+		t.Fatalf("over the ceiling: %v", err)
+	}
+	if v, err := f.s.Start(ctx, f.u, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: "kind-dev"}); err != nil || v.State != Provisioning && v.State != Ready {
+		t.Fatalf("the trainee's own cluster has no ceiling: %+v %v", v, err)
+	}
+
+	f.sizeLab(t, content.LabResources{})
+	fillCluster(t, f, "7", "30Gi") // the node has 8 CPU and 32Gi
+	_, err = f.s.Start(ctx, f.other, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext})
+	if !errors.Is(err, apperr.Conflict) || !strings.HasPrefix(err.Error(), noRoomMsg) {
+		t.Fatalf("no room: %v", err)
+	}
+}
+
+// The room is checked again when an approved lab starts: it may have gone while the request waited.
+func TestApprovedHostedLabWithoutRoomFails(t *testing.T) {
+	f := hostedFx(t)
+	ctx := context.Background()
+	f.sizeLab(t, content.LabResources{CPU: "1500m", Memory: "4Gi"})
+	v, err := f.s.Start(ctx, f.u, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext})
+	if err != nil || v.State != PendingApproval {
+		t.Fatalf("%+v %v", v, err)
+	}
+	fillCluster(t, f, "7", "30Gi")
+	if _, err := f.s.Decide(ctx, f.leader, v.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	got := f.waitState(t, f.u, v.ID, Failed)
+	want := "Crucible's cluster doesn't have room for this lab right now: it needs 1.5 CPU and 4Gi of memory, and 1 CPU and 2Gi are free. Try again later, or pick a cluster of your own."
+	if got.Error != want {
+		t.Fatalf("error:\n got %q\nwant %q", got.Error, want)
+	}
+}
+
+// The lobby shows a hosted lab's size beside the ceiling and whether it fits; the cluster itself only to those who
+// may approve the lab. The approver's request card carries all of it.
+func TestHostedLabCapacityViews(t *testing.T) {
+	f := hostedFx(t)
+	ctx := context.Background()
+	f.sizeLab(t, content.LabResources{Memory: "4Gi"})
+	ml, err := f.s.ModuleLab(ctx, f.u, "forge", "forge-101", "03-cluster-heat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ml.Capacity
+	if c == nil || c.Requested.Memory != "4Gi" || c.Requested.CPU != "1500m" || c.Requested.Pods != "40" || c.Ceiling.Memory != "8Gi" ||
+		c.Ceiling.Storage != "50Gi" || !c.Fits || c.Cluster != nil {
+		t.Fatalf("trainee's lobby: %+v", c)
+	}
+	ml, err = f.s.ModuleLab(ctx, f.leader, "forge", "forge-101", "03-cluster-heat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := ml.Capacity; c == nil || c.Cluster == nil || c.Cluster.Allocatable != (ResourcePair{8000, 32 * gi}) || c.Cluster.HostedMax != 2 {
+		t.Fatalf("an approver's lobby: %+v", ml.Capacity)
+	}
+
+	v, err := f.s.Start(ctx, f.u, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fillCluster(t, f, "7", "30Gi")
+	list, err := f.s.Approvals(ctx, f.leader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list, func(a Approval) bool { return a.ID == v.ID })
+	if i < 0 {
+		t.Fatalf("not in the approver's list: %+v", list)
+	}
+	c = list[i].Capacity
+	if c == nil || c.Requested.Memory != "4Gi" || c.Fits || c.Cluster == nil || c.Cluster.Labs != (ResourcePair{7000, 30 * gi}) ||
+		c.Cluster.HostedRunning != 1 || c.Cluster.HostedMax != 2 {
+		t.Fatalf("the request card: %+v", c)
+	}
+	ml, err = f.s.ModuleLab(ctx, f.u, "forge", "forge-101", "03-cluster-heat")
+	if err != nil || ml.Capacity == nil || ml.Capacity.Fits {
+		t.Fatalf("the lobby once the room is gone: %+v %v", ml.Capacity, err)
 	}
 }

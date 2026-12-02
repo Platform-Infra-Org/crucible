@@ -193,6 +193,7 @@ type ModuleLab struct {
 	Lab            *View              `json:"lab"`
 	ClusterWide    bool               `json:"cluster_wide,omitempty"`
 	Contexts       []ap.KubeContext   `json:"contexts,omitempty"`
+	Capacity       *CapacityView      `json:"capacity,omitempty"` // a cluster lab when Crucible's cluster is offered
 }
 
 const instCols = `id, user_id, team, training, module, sha, runtime, state, error, created_at, ready_at, ends_at,
@@ -544,7 +545,15 @@ func (s *Service) ModuleLab(ctx context.Context, u *auth.User, team, training, m
 	} else if err != nil {
 		out.RuntimeReady, out.RuntimeMessage = false, strings.TrimSuffix(err.Error(), ": "+apperr.Unavailable.Error())
 	}
-	if q, err := s.quote(ctx, st.Platform, u, team, training, module, m.Lab); err != nil {
+	if cl, ok := s.Runners[m.Lab.Runtime].(ClusterLabRunner); ok && cl.Hosted != nil {
+		// the cluster itself only to those who may approve a request for this lab (hosted labs cost $0)
+		v, err := s.capacityView(ctx, cl, m.Lab, rbac.Checker{P: st.Platform}.MayApprove(u.Email, "", team, training, 0, false))
+		if err != nil {
+			s.Log.Warn("reading Crucible's cluster for the lobby failed", "err", err)
+		}
+		out.Capacity = v
+	}
+	if q, err := s.quote(ctx, st.Platform, u, team, training, module, m.Lab, nil); err != nil {
 		// only our own user-facing messages reach the trainee; anything else (estimator, DB) is logged
 		switch {
 		case errors.Is(err, apperr.Unavailable):
@@ -605,7 +614,8 @@ type quote struct {
 	Blocked     string // why no request can be made right now (Tasks 7, 8); "" = it can
 }
 
-func (s *Service) quote(ctx context.Context, p *config.Platform, u *auth.User, team, training, module string, lab *content.Lab) (*quote, error) {
+// hosted is set when the lab is to run on Crucible's cluster: its size may need an approver, and it must fit.
+func (s *Service) quote(ctx context.Context, p *config.Platform, u *auth.User, team, training, module string, lab *content.Lab, hosted *ClusterLabRunner) (*quote, error) {
 	est := s.Estimators[lab.Runtime]
 	if est == nil {
 		return nil, apperr.Wrap(apperr.Unavailable, fmt.Sprintf("no cost estimate is available for %s labs", lab.Runtime))
@@ -622,6 +632,9 @@ func (s *Service) quote(ctx context.Context, p *config.Platform, u *auth.User, t
 	q := &quote{Timing: ResolveTiming(lab, p.Teams[team].Programs[training].LabDefaults), HourlyUSD: hourly}
 	q.EstimateUSD = roundEstimate(hourly * q.Timing.TTL.Hours())
 	q.Tier = rbac.Tier(lab.Runtime, q.EstimateUSD, *p.Settings.CostTiers)
+	if hosted != nil && q.Tier == rbac.TierAuto && AboveDefault(ResourcesOf(lab)) {
+		q.Tier = rbac.TierApprover // larger than the default on Crucible's cluster (spec 2026-12-01 §9); a higher tier stays
+	}
 	if q.Tier != rbac.TierAuto {
 		again, err := s.recentlyApproved(ctx, u.ID, team, training, module)
 		if err != nil {
@@ -670,7 +683,31 @@ func (s *Service) quote(ctx context.Context, p *config.Platform, u *auth.User, t
 			q.Blocked = diskFullMsg
 		}
 	}
+	if hosted != nil && q.Blocked == "" {
+		if q.Blocked, err = hosted.room(ctx, lab); err != nil {
+			return nil, err
+		}
+	}
 	return q, nil
+}
+
+// capacityView is a hosted lab's size beside the per-lab ceiling and whether it fits now, with the cluster itself
+// when withCluster. Nil and an error when the cluster can't be read.
+func (s *Service) capacityView(ctx context.Context, cl ClusterLabRunner, lab *content.Lab, withCluster bool) (*CapacityView, error) {
+	r := ResourcesOf(lab)
+	c, err := cl.capacity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.DB.QueryRow(ctx, hostedCountSQL, HostedContext).Scan(&c.HostedRunning); err != nil {
+		return nil, err
+	}
+	c.HostedMax = cl.maxHosted()
+	v := &CapacityView{Requested: viewOf(r), Ceiling: viewOf(cl.ceiling()), Fits: CheckFit(r, c) == nil}
+	if withCluster {
+		v.Cluster = &c
+	}
+	return v, nil
 }
 
 // roundEstimate rounds up to the cent: a paid lab never rounds to free.
@@ -768,7 +805,11 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 	case opt.Context != "":
 		return nil, apperr.Wrap(apperr.Invalid, "only cluster labs run on a cluster you pick")
 	}
-	q, err := s.quote(ctx, st.Platform, u, team, training, module, m.Lab)
+	var hosted *ClusterLabRunner
+	if cl, ok := r.(ClusterLabRunner); ok && opt.Context == HostedContext {
+		hosted = &cl
+	}
+	q, err := s.quote(ctx, st.Platform, u, team, training, module, m.Lab, hosted)
 	if err != nil {
 		return nil, err
 	}
@@ -789,8 +830,8 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 		at := escalateAt(st.Platform, team, training, now)
 		inst.EscalateAt = &at
 	}
-	if cl, ok := r.(ClusterLabRunner); ok && inst.ClusterContext == HostedContext {
-		err = s.insertHosted(ctx, inst, cl.maxHosted())
+	if hosted != nil {
+		err = s.insertHosted(ctx, inst, hosted.maxHosted())
 	} else {
 		err = s.insert(ctx, inst)
 	}
@@ -820,6 +861,10 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 	return s.view(ctx, inst)
 }
 
+// hostedCountSQL counts the labs that hold a slot on Crucible's cluster ($1 HostedContext).
+const hostedCountSQL = `SELECT count(*) FROM lab_instances WHERE runtime = 'cluster' AND cluster_context = $1
+	AND state NOT IN ('destroyed', 'failed', 'rejected', 'expired')`
+
 // insertHosted inserts a lab on Crucible's cluster unless max of them already hold a slot there (spec 2026-12-01,
 // Decisions: cluster capacity). The lock makes the count and the insert one step, so two starts can't share the last
 // slot. A lab waiting for approval or still being removed holds its slot.
@@ -833,8 +878,7 @@ func (s *Service) insertHosted(ctx context.Context, in *Instance, max int) error
 		return err
 	}
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM lab_instances WHERE runtime = 'cluster' AND cluster_context = $1
-		AND state NOT IN ('destroyed', 'failed', 'rejected', 'expired')`, HostedContext).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, hostedCountSQL, HostedContext).Scan(&n); err != nil {
 		return err
 	}
 	if n >= max {

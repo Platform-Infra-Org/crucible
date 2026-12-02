@@ -29,8 +29,8 @@ func hostedLab() *content.Lab {
 	}}}
 }
 
-// hostedCluster is a fake host cluster: the kubernetes endpoints exist, the installer pod finishes as installer says,
-// and the lab pod is ready at once.
+// hostedCluster is a fake host cluster: the kubernetes endpoints and one Ready node (8 CPU, 32Gi) exist, the installer
+// pod finishes as installer says, and the lab pod is ready at once.
 func hostedCluster(installer func(*corev1.Pod)) *fake.Clientset {
 	cs := fake.NewClientset(&corev1.Endpoints{
 		ObjectMeta: metav1.ObjectMeta{Name: "kubernetes", Namespace: "default"},
@@ -38,7 +38,7 @@ func hostedCluster(installer func(*corev1.Pod)) *fake.Clientset {
 			Addresses: []corev1.EndpointAddress{{IP: "10.0.0.5"}},
 			Ports:     []corev1.EndpointPort{{Name: "https", Port: 6443, Protocol: "TCP"}},
 		}},
-	})
+	}, node("node", true, false, "8", "32Gi"))
 	onPodCreate(cs, func(p *corev1.Pod) {
 		switch p.Name {
 		case installerName:

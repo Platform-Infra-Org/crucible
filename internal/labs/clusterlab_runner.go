@@ -2,6 +2,8 @@ package labs
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	ap "crucible/internal/agentproto"
 	"crucible/internal/apperr"
@@ -16,6 +18,12 @@ type ClusterLabRunner struct {
 	Kube   *ClusterRunner       // the lab cluster, when there is one: ends hosted labs even after hosted is switched off
 	// MaxHosted is how many hosted labs may run at once (CRUCIBLE_HOSTED_CLUSTER_MAX_LABS); 0 means DefaultMaxHosted.
 	MaxHosted int
+	// Ceiling is the most one hosted lab may ask for (CRUCIBLE_HOSTED_CLUSTER_MAX_LAB); zero means DefaultCeiling.
+	Ceiling Resources
+	// System is what k3s's own pods hold, kept out of the room for labs (CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE).
+	System ResourcePair
+	// CrucibleNamespace is where Crucible's own pods run; their requests are kept out of the room for labs.
+	CrucibleNamespace string
 }
 
 // DefaultMaxHosted: about 3 GiB of requests per lab fits three beside Crucible on the default 16 GiB node.
@@ -26,6 +34,35 @@ func (c ClusterLabRunner) maxHosted() int {
 		return c.MaxHosted
 	}
 	return DefaultMaxHosted
+}
+
+func (c ClusterLabRunner) ceiling() Resources {
+	if c.Ceiling.Pods == 0 {
+		return DefaultCeiling()
+	}
+	return c.Ceiling
+}
+
+// capacity reads Crucible's cluster now; HostedRunning and HostedMax are left to the caller, which has the database.
+func (c ClusterLabRunner) capacity(ctx context.Context) (Capacity, error) {
+	return c.Hosted.Kube.Capacity(ctx, c.CrucibleNamespace, c.System)
+}
+
+// room says in plain words why a hosted lab can't start now: it asks for more than one lab may have, or its
+// reservation is more than the cluster has free. "" when it can. err: the cluster couldn't be read.
+func (c ClusterLabRunner) room(ctx context.Context, lab *content.Lab) (string, error) {
+	r := ResourcesOf(lab)
+	if err := CheckCeiling(r, c.ceiling()); err != nil {
+		return err.Error(), nil
+	}
+	capa, err := c.capacity(ctx)
+	if err != nil {
+		return "", fmt.Errorf("reading Crucible's cluster: %w", err)
+	}
+	if err := CheckFit(r, capa); err != nil {
+		return err.Error(), nil
+	}
+	return "", nil
 }
 
 var _ Runner = ClusterLabRunner{}
@@ -90,6 +127,13 @@ func (c ClusterLabRunner) ProvisionLab(ctx context.Context, inst *Instance, lab 
 	}
 	if c.Hosted == nil {
 		return errNoHosted
+	}
+	// checked at start too; again here, as an approved lab's room may have gone while it waited
+	// ponytail: two labs starting at the same moment can both pass; the cap on hosted labs is the hard stop
+	if why, err := c.room(ctx, lab); err != nil {
+		return err
+	} else if why != "" {
+		return errors.New(why)
 	}
 	return c.Hosted.ProvisionLab(ctx, inst, lab)
 }

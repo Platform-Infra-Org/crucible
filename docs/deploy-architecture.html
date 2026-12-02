@@ -1227,7 +1227,7 @@ body { margin: 0; }
     </div>
     <div class="cols">
       <div><h3>Who holds which rights</h3><ul>
-        <li><b>Crucible</b> (<code>crucible-labs</code>) gains only: create service accounts and role bindings, and <code>bind</code> on <code>crucible-vcluster</code>, plus reading the one endpoint <code>default/kubernetes</code>. The admission policy <code>crucible-labs-only</code> lets it create a service account only named <code>vcluster-installer</code>, and <code>crucible-lab-installer-binding</code> a role binding only named <code>vcluster-installer</code>, pointing at <code>crucible-vcluster</code>, for that namespace's <code>vcluster-installer</code> alone, always in a <code>lab-*</code> namespace (never <code>crucible-estimates</code>).</li>
+        <li><b>Crucible</b> (<code>crucible-labs</code>) gains only: create service accounts and role bindings, and <code>bind</code> on <code>crucible-vcluster</code>, plus reading the one endpoint <code>default/kubernetes</code>, and, to see the room on the node, <code>list</code> on nodes and resource quotas (neither holds secrets) and on pods in its own namespace only (Role <code>crucible-capacity</code>). No write right changes for that. The admission policy <code>crucible-labs-only</code> lets it create a service account only named <code>vcluster-installer</code>, and <code>crucible-lab-installer-binding</code> a role binding only named <code>vcluster-installer</code>, pointing at <code>crucible-vcluster</code>, for that namespace's <code>vcluster-installer</code> alone, always in a <code>lab-*</code> namespace (never <code>crucible-estimates</code>).</li>
         <li><b>A caveat on secrets.</b> In a <code>lab-*</code> namespace Crucible can run a pod as the installer, so it could read that namespace's Secrets: its own lab's, nothing else. "Crucible never reads a secret" means Crucible's own code never does.</li>
         <li><b>The installer</b> holds <code>crucible-vcluster</code> in its namespace: the vCluster chart's own Role rules and what Helm needs to install it. RBAC lets it pass on only rights it holds, so the vCluster gets no more.</li>
         <li><b>The vCluster</b> runs pods in its namespace for the trainee's workloads, under the namespace's quota, limits and policies.</li>
@@ -1248,6 +1248,22 @@ body { margin: 0; }
         whole quota; three that each ask for all of their CPU don't fit, and a lab whose pods find no room for two minutes fails
         to start with <i>the lab cluster has no room for another lab right now</i>. A bigger <code>instance_type</code> makes
         more room; raise the cap with it (<a href="aws-deploy.html#hosted">sizing it</a>).</p></div>
+      <div><h3>Sizes, the ceiling and the fit</h3><p>An author may size a lab in <code>lab.yaml</code>
+        (<code>cluster.resources</code>); the quota follows it. The operator sets the most one lab may ask for,
+        <code>hosted_cluster_max_lab</code> (Helm <code>hostedClusterLabs.maxLab</code>, default 4 CPU and 8 GiB reserved,
+        limits of 16 CPU and 16 GiB, 100 pods, 50 GiB of storage). When a lab starts, and again when an approved one starts,
+        the server reads the node: <b>allocatable</b> (Ready, schedulable nodes), <b>reserved by labs</b> (the requests in every
+        <code>lab-*</code> quota, AWS lab workspaces included), <b>by Crucible</b> (its own pods' requests) and <b>by the
+        system</b> (<code>hostedClusterLabs.systemReserve</code>, default 500m and 1 GiB for k3s). What is left is free.</p>
+        <ul>
+          <li>A lab above the ceiling in any value is refused, naming it: <i>This lab asks for 12Gi of memory; Crucible's
+            cluster allows at most 8Gi per lab. Tell the training's editors.</i></li>
+          <li>A lab whose CPU and memory don't fit what is free is refused: <i>Crucible's cluster doesn't have room for this
+            lab right now: it needs 3 CPU and 6Gi of memory, and 1.2 CPU and 2.5Gi are free. Try again later, or pick a
+            cluster of your own.</i> Two labs starting at the same moment can both pass; the cap above is the hard stop.</li>
+          <li>A lab of the default size or smaller starts at once. A larger one waits for an approver, routed like a paid
+            request; the request card shows its size, the ceiling and the node's room as meters.</li>
+        </ul></div>
     </div>
   </section>
 

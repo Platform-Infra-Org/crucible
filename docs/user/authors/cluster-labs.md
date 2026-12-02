@@ -91,7 +91,11 @@ toolbox and checks run on Crucible's side, and ending the lab deletes the virtua
   ```
 
   This sizes labs on Crucible's cluster only; labs on the trainee's own cluster ignore it. A request must not be more
-  than its limit. A lab larger than the default needs an approver, and one above the cluster's ceiling is refused.
+  than its limit. A lab that asks for more CPU or memory than the default waits for an approver. One above the
+  install's ceiling for a single lab (4 CPU, 8Gi, limits of 16 CPU and 16Gi, 100 pods and 50Gi of storage unless the
+  install changes it) is refused, naming the value: *This lab asks for 12Gi of memory; Crucible's cluster allows at
+  most 8Gi per lab. Tell the training's editors.* A lab whose CPU and memory don't fit what the cluster has free right
+  now is refused too, at start and again when an approved lab starts.
 - **A few at a time.** Only a set number of labs (3 unless the install changes it) run on Crucible's cluster at once.
   Past that, a start is refused with *Crucible's cluster is full right now (3 labs running). Try again later, or pick
   a cluster of your own.* A class that runs a hosted lab together should plan for it, or use their own clusters.

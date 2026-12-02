@@ -60,7 +60,7 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 	for i, ch := range spec.Charts {
 		names[i] = ch.Name
 	}
-	o, err := newHostedObjects(inst.ID, h.Toolbox, api, strings.Join(names, " "), h.Kube.Privileged)
+	o, err := newHostedObjects(inst.ID, h.Toolbox, api, strings.Join(names, " "), h.Kube.Privileged, ResourcesOf(lab))
 	if err != nil {
 		return err
 	}

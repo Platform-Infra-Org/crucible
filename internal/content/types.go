@@ -190,7 +190,22 @@ const ToolboxService = "toolbox"
 type ClusterLab struct {
 	Charts      []ClusterChart `yaml:"charts"`
 	ClusterWide bool           `yaml:"cluster_wide"`
+	Resources   *LabResources  `yaml:"resources"`
 }
+
+// LabResources sizes a hosted cluster lab (spec 2026-12-01 §9). Anything left out takes the default. Pods is a pointer
+// so that an explicit 0 can be refused rather than read as unset.
+type LabResources struct {
+	CPU         string `yaml:"cpu"`
+	Memory      string `yaml:"memory"`
+	CPULimit    string `yaml:"cpu_limit"`
+	MemoryLimit string `yaml:"memory_limit"`
+	Storage     string `yaml:"storage"`
+	Pods        *int   `yaml:"pods"`
+}
+
+// MaxLabPods is the most pods a lab may ask for.
+const MaxLabPods = 200
 
 type ClusterChart struct {
 	Name    string         `yaml:"name"`

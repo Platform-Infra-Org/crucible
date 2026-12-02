@@ -332,6 +332,13 @@ func TestClusterLabRules(t *testing.T) {
 		"values with a quote": {map[string]string{"modules/m1/lab/lab.yaml": labWith("cluster:\n  charts:\n    - {name: shop, path: charts/shop, values: \"v'.yaml\"}\n", ""),
 			"modules/m1/lab/v'.yaml": "x: 1\n"}, "letters, digits"},
 		"sub-second timeout": {map[string]string{"modules/m1/lab/lab.yaml": labWith("cluster:\n  charts:\n    - {name: shop, path: charts/shop, timeout: 500ms}\n", "")}, "at least 1s"},
+		"bad quantity":       {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory: lots}\n", "")}, "cluster.resources.memory"},
+		"zero cpu":           {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {cpu: 0}\n", "")}, "cluster.resources.cpu"},
+		"negative storage":   {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {storage: -1Gi}\n", "")}, "cluster.resources.storage"},
+		"cpu over limit":     {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {cpu: 4, cpu_limit: 2}\n", "")}, "cpu is more than cpu_limit"},
+		"memory over limit":  {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory: 8Gi, memory_limit: 4Gi}\n", "")}, "memory is more than memory_limit"},
+		"pods zero":          {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 0}\n", "")}, "cluster.resources.pods"},
+		"pods 201":           {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 201}\n", "")}, "cluster.resources.pods"},
 		"timeouts over 12m": {map[string]string{"modules/m1/lab/lab.yaml": labWith("cluster:\n  charts:\n    - {name: a, path: charts/shop}\n    - {name: b, path: charts/shop}\n    - {name: c, path: charts/shop}\n", "")},
 			"add up to 15m0s"},
 	} {
@@ -350,6 +357,14 @@ func TestClusterLabRules(t *testing.T) {
 	})
 	if _, probs := Load(ok); len(probs) > 0 {
 		t.Fatalf("declared cluster-wide, pinned deps: %v", probs)
+	}
+}
+
+func TestClusterLabResourcesAccepted(t *testing.T) {
+	lab := "id: l1\nruntime: cluster\ncluster:\n  charts:\n    - {name: shop, path: charts/shop}\n  resources: {cpu: 2, memory: 6Gi, cpu_limit: 8, memory_limit: 12Gi, storage: 20Gi, pods: 60}\n" +
+		"terminals: [{name: shell}]\ntasks:\n  - id: t1\n    instructions: tasks/t1.md\n    check: {script: checks/t1.sh}\n"
+	if _, probs := Load(clusterTree(t, map[string]string{"modules/m1/lab/lab.yaml": lab})); len(probs) > 0 {
+		t.Fatalf("a valid size: %v", probs)
 	}
 }
 

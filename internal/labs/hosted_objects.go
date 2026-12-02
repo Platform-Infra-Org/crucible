@@ -33,7 +33,7 @@ type hostedObjects struct {
 
 // newHostedObjects builds everything a hosted cluster lab runs in on Crucible's own cluster (spec §1, "What runs in
 // lab-<id>"). api is the host API endpoint the control pods may reach; releases is the space-joined chart names.
-func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases string, privileged bool) (hostedObjects, error) {
+func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases string, privileged bool, res Resources) (hostedObjects, error) {
 	if !validLabID(id) {
 		return hostedObjects{}, fmt.Errorf("invalid lab id %q", id)
 	}
@@ -101,11 +101,11 @@ func newHostedObjects(id, toolboxImage string, api netip.AddrPort, releases stri
 	return hostedObjects{
 		Namespace: &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns, Labels: nsLabels}},
 		Quota: &corev1.ResourceQuota{ObjectMeta: meta("lab-quota"), Spec: corev1.ResourceQuotaSpec{Hard: corev1.ResourceList{
-			corev1.ResourcePods: q("40"), corev1.ResourceServices: q("30"),
+			corev1.ResourcePods: *resource.NewQuantity(res.Pods, resource.DecimalSI), corev1.ResourceServices: q("30"),
 			corev1.ResourceServicesLoadBalancers: q("0"), corev1.ResourceServicesNodePorts: q("0"),
-			corev1.ResourcePersistentVolumeClaims: q("5"), corev1.ResourceRequestsStorage: q("10Gi"),
-			corev1.ResourceRequestsCPU: q("1500m"), corev1.ResourceRequestsMemory: q("3Gi"),
-			corev1.ResourceLimitsCPU: q("8"), corev1.ResourceLimitsMemory: q("8Gi"), corev1.ResourceLimitsEphemeralStorage: q("20Gi"),
+			corev1.ResourcePersistentVolumeClaims: q("5"), corev1.ResourceRequestsStorage: res.Storage,
+			corev1.ResourceRequestsCPU: res.CPU, corev1.ResourceRequestsMemory: res.Memory,
+			corev1.ResourceLimitsCPU: res.CPULimit, corev1.ResourceLimitsMemory: res.MemoryLimit, corev1.ResourceLimitsEphemeralStorage: q("20Gi"),
 		}}},
 		Limits: &corev1.LimitRange{ObjectMeta: meta("lab-limits"), Spec: corev1.LimitRangeSpec{Limits: []corev1.LimitRangeItem{{
 			Type:           corev1.LimitTypeContainer,

@@ -5,13 +5,15 @@ import (
 	"reflect"
 	"testing"
 
+	"crucible/internal/content"
+
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 func hostedFixture(t *testing.T, privileged bool) hostedObjects {
 	t.Helper()
-	o, err := newHostedObjects("0123456789ab", "toolbox:1", netip.MustParseAddrPort("10.1.2.3:6443"), "web db", privileged)
+	o, err := newHostedObjects("0123456789ab", "toolbox:1", netip.MustParseAddrPort("10.1.2.3:6443"), "web db", privileged, DefaultResources())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,16 +153,38 @@ func TestHostedToolbox(t *testing.T) {
 
 func TestHostedObjectsRejectBadInput(t *testing.T) {
 	api := netip.MustParseAddrPort("10.1.2.3:6443")
-	if _, err := newHostedObjects("../x", "t", api, "", false); err == nil {
+	if _, err := newHostedObjects("../x", "t", api, "", false, DefaultResources()); err == nil {
 		t.Error("bad id accepted")
 	}
-	if _, err := newHostedObjects("0123456789ab", "t", netip.AddrPort{}, "", false); err == nil {
+	if _, err := newHostedObjects("0123456789ab", "t", netip.AddrPort{}, "", false, DefaultResources()); err == nil {
 		t.Error("zero api accepted")
 	}
-	if _, err := newHostedObjects("0123456789ab", "t", netip.MustParseAddrPort("0.0.0.0:6443"), "", false); err == nil {
+	if _, err := newHostedObjects("0123456789ab", "t", netip.MustParseAddrPort("0.0.0.0:6443"), "", false, DefaultResources()); err == nil {
 		t.Error("unspecified api accepted")
 	}
-	if _, err := newHostedObjects("0123456789ab", "t", netip.MustParseAddrPort("10.1.2.3:0"), "", false); err == nil {
+	if _, err := newHostedObjects("0123456789ab", "t", netip.MustParseAddrPort("10.1.2.3:0"), "", false, DefaultResources()); err == nil {
 		t.Error("port 0 accepted")
+	}
+}
+
+func TestHostedQuotaFollowsLabSize(t *testing.T) {
+	pods := 60
+	lab := &content.Lab{Cluster: &content.ClusterLab{Resources: &content.LabResources{Memory: "6Gi", MemoryLimit: "12Gi", Pods: &pods}}}
+	res := ResourcesOf(lab)
+	if def := DefaultResources(); res.CPU.Cmp(def.CPU) != 0 || res.Storage.Cmp(def.Storage) != 0 || res.CPULimit.Cmp(def.CPULimit) != 0 {
+		t.Fatalf("unset fields keep defaults: %+v", res)
+	}
+	o, err := newHostedObjects("0123456789ab", "toolbox:1", netip.MustParseAddrPort("10.1.2.3:6443"), "web", false, res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := o.Quota.Spec.Hard
+	for name, want := range map[corev1.ResourceName]string{corev1.ResourceRequestsMemory: "6Gi", corev1.ResourceLimitsMemory: "12Gi", corev1.ResourcePods: "60", corev1.ResourceRequestsCPU: "1500m", corev1.ResourceRequestsStorage: "10Gi"} {
+		if got := h[name]; got.Cmp(resource.MustParse(want)) != 0 {
+			t.Errorf("%s = %s, want %s", name, got.String(), want)
+		}
+	}
+	if d := ResourcesOf(&content.Lab{}); d.Pods != 40 {
+		t.Fatalf("no block gives defaults: %+v", d)
 	}
 }

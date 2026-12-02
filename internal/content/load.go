@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"maps"
 	"math"
 	"net/url"
@@ -1482,6 +1483,38 @@ var safePath = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 // with room for the rest.
 const MaxChartTimeouts = 12 * time.Minute
 
+// labResources checks cluster.resources: valid, positive quantities, requests within limits, pods in 1..MaxLabPods.
+func (l *loader) labResources(lf string, r *LabResources) {
+	if r == nil {
+		return
+	}
+	qty := map[string]resource.Quantity{}
+	for _, f := range []struct{ name, v string }{{"cpu", r.CPU}, {"memory", r.Memory}, {"cpu_limit", r.CPULimit}, {"memory_limit", r.MemoryLimit}, {"storage", r.Storage}} {
+		if f.v == "" {
+			continue
+		}
+		q, err := resource.ParseQuantity(f.v)
+		switch {
+		case err != nil:
+			l.add(lf, "cluster.resources.%s: %q is not a quantity (use 1500m, 4, 6Gi)", f.name, f.v)
+		case q.Sign() <= 0:
+			l.add(lf, "cluster.resources.%s: %q must be more than zero", f.name, f.v)
+		default:
+			qty[f.name] = q
+		}
+	}
+	for _, p := range [][2]string{{"cpu", "cpu_limit"}, {"memory", "memory_limit"}} {
+		req, ok1 := qty[p[0]]
+		lim, ok2 := qty[p[1]]
+		if ok1 && ok2 && req.Cmp(lim) > 0 {
+			l.add(lf, "cluster.resources.%s is more than %s", p[0], p[1])
+		}
+	}
+	if r.Pods != nil && (*r.Pods < 1 || *r.Pods > MaxLabPods) {
+		l.add(lf, "cluster.resources.pods: %d must be from 1 to %d", *r.Pods, MaxLabPods)
+	}
+}
+
 // clusterLab checks a runtime: cluster lab's charts (spec 2026-10-11 §1).
 func (l *loader) clusterLab(dir, lf string, lab *Lab) {
 	if lab.Compose != "" {
@@ -1491,6 +1524,7 @@ func (l *loader) clusterLab(dir, lf string, lab *Lab) {
 		l.add(lf, "cluster labs now install Helm charts: add cluster.charts (compose files are for laptop labs)")
 		return
 	}
+	l.labResources(lf, lab.Cluster.Resources)
 	seen := map[string]bool{}
 	var total time.Duration
 	defer func() {

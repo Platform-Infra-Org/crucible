@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keeping Dependencies Current</title>
+<style>
+/* Layout: one reading column (max 1080px) of sections; each section is prose, then a full-width diagram, then a key.
+   Palette: Crucible's own themes — steel (Anvil) in light, molten forge in dark. */
+:root {
+  --bg: #eef1f4; --surface: #ffffff; --surface-2: #e3e8ee; --text: #1c232b; --muted: #55616e; --line: #cbd3dc;
+  --accent: #2f5d8a; --heat: #96500f; --ok: #276b2b; --danger: #c62828;
+  --display: "Cinzel", "Trajan Pro", Georgia, serif;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14110f; --surface: #1f1a17; --surface-2: #2a231f; --text: #f3e9df; --muted: #b5a596; --line: #3a302a;
+    --accent: #ff7a1a; --heat: #ffc24b; --ok: #7bd88f; --danger: #ff5a4d; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14110f; --surface: #1f1a17; --surface-2: #2a231f; --text: #f3e9df; --muted: #b5a596; --line: #3a302a;
+  --accent: #ff7a1a; --heat: #ffc24b; --ok: #7bd88f; --danger: #ff5a4d; color-scheme: dark;
+}
+
+body { background: var(--bg); color: var(--text); font: 15px/1.6 var(--sans); }
+.page { max-width: 1080px; margin: 0 auto; padding-inline: 20px; padding-block: 40px 72px; display: grid; gap: 56px; }
+@media (max-width: 640px) { .page { padding-inline: 16px; padding-block: 24px 48px; gap: 44px; } }
+
+h1, h2 { font-family: var(--display); font-weight: 700; text-wrap: balance; letter-spacing: 0.02em; margin: 0; }
+h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; }
+h2 { font-size: clamp(1.35rem, 2.6vw, 1.7rem); line-height: 1.25; }
+h3 { font: 600 1rem/1.4 var(--sans); margin: 0; }
+p { margin: 0; max-width: 68ch; }
+code { font: 500 0.86em var(--mono); background: var(--surface-2); padding: 0.08em 0.36em; border-radius: 4px; overflow-wrap: anywhere; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible { outline: 3px solid var(--heat); outline-offset: 2px; border-radius: 3px; }
+
+.eyebrow { font: 600 0.74rem/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--heat); }
+header { display: grid; gap: 14px; }
+header h1::after { content: ""; display: block; width: 56px; height: 3px; margin-top: 14px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), var(--heat)); }
+.lede { font-size: 1.05rem; color: var(--muted); }
+
+nav.toc { display: flex; flex-wrap: wrap; gap: 8px; }
+nav.toc a { font: 500 0.85rem/1 var(--sans); color: var(--text); text-decoration: none; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+nav.toc a:hover { border-color: var(--accent); }
+
+section { display: grid; gap: 18px; scroll-margin-top: 16px; }
+section > .head { display: grid; gap: 8px; }
+
+.figure { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure.small svg { min-width: 640px; }
+
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px 28px; }
+.cols > div { min-width: 0; display: grid; gap: 6px; align-content: start; }
+.cols p { color: var(--muted); font-size: 0.94rem; }
+
+.key { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 0.84rem; color: var(--muted); }
+.key span { display: inline-flex; align-items: center; gap: 8px; }
+.sw { width: 22px; height: 14px; border-radius: 4px; border: 1.5px solid var(--line); background: var(--surface); display: inline-block; }
+.sw.hot { border: 2px solid var(--accent); }
+.sw.dash { border-style: dashed; }
+.sw.zone { background: var(--surface-2); }
+.sw.arrow { border: 0; height: 2px; border-radius: 0; background: var(--accent); }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 0.92rem; }
+th, td { text-align: left; vertical-align: top; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+th { font: 600 0.72rem/1.3 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); background: var(--surface-2); }
+tbody th { font: 600 0.9rem/1.4 var(--sans); letter-spacing: 0; text-transform: none; color: var(--text); background: transparent; }
+tr:last-child > * { border-bottom: 0; }
+td.money { color: var(--heat); font-weight: 600; }
+
+ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: step; }
+ol.steps li { counter-increment: step; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 14px; padding-block: 14px;
+  border-top: 1px solid var(--line); }
+ol.steps li::before { content: counter(step); grid-row: span 3; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  font: 600 0.9rem/1 var(--mono); color: var(--accent); border: 2px solid var(--accent); }
+ol.steps h3 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+ol.steps p { color: var(--muted); font-size: 0.94rem; }
+.lane { font: 500 0.7rem/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 8px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted); background: var(--surface-2); }
+.lane.aws { color: var(--heat); border-color: color-mix(in srgb, var(--heat) 45%, var(--line)); }
+.lane.k8s { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+
+footer { font-size: 0.85rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 6px; }
+
+body { margin: 0; }
+
+/* Commands and notes, as in aws-deploy.html. */
+pre { margin: 0; padding: 14px 16px; overflow-x: auto; background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: 10px; font: 400 0.84rem/1.6 var(--mono); }
+pre code { background: none; padding: 0; font: inherit; overflow-wrap: normal; }
+pre .c { color: var(--muted); }
+.note { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; background: var(--surface);
+  padding: 12px 16px; display: grid; gap: 6px; }
+.note.warn { border-left-color: var(--heat); }
+.note.danger { border-left-color: var(--danger); }
+.note p { font-size: 0.94rem; }
+.note strong:first-child { display: block; }
+
+.toc{display:flex;flex-wrap:wrap;gap:8px}
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+  <div class="eyebrow">Renovate</div>
+  <h1>Keeping Dependencies Current</h1>
+  <p class="lede">Renovate opens a pull request when a tool, chart or image we pin has a newer release. This page covers this repo, and gives the platform team a ready config and the steps for the training repos that hold lab content.</p>
+  <nav class="toc" aria-label="On this page">
+    <a href="#what">What and why</a><a href="#this-repo">This repo</a><a href="#training">Training repos</a><a href="#steps">Platform team steps</a><a href="#majors">Major bumps</a>
+  </nav>
+</header>
+
+<section id="what">
+  <div class="head"><h2>What Renovate is, and why</h2></div>
+  <p>Renovate is a bot. It reads the files that pin a version, looks for a newer release, and opens a pull request that changes the pin. We pin everything exactly, so nothing moves until someone merges one of these pull requests, and every move is reviewed and tested first.</p>
+  <p>Two rules apply everywhere: a release must be 14 days old before Renovate proposes it (<code>minimumReleaseAge</code>), and pull requests open on Monday before 6am Jerusalem time. Only patch updates in the training repos merge themselves, and only after CI passes.</p>
+</section>
+
+<section id="this-repo">
+  <div class="head"><h2>This repo</h2></div>
+  <p>The config is <code>renovate.json</code> at the root. It watches the usual files (Go modules, npm, GitHub Actions, Dockerfiles, Terraform providers) and three files that hold a version without a package file. Each of those carries a <code># renovate:</code> comment that tells Renovate what the number is.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>File</th><th>What it pins</th></tr></thead>
+    <tbody>
+      <tr><th><code>deploy/toolbox/Dockerfile</code></th><td><code>kubectl</code>, <code>helm</code>, <code>k9s</code>, the Argo CD CLI, and the vCluster chart</td></tr>
+      <tr><th><code>deploy/aws/main/variables.tf</code></th><td><code>k3s_version</code> and <code>sysbox_version</code></td></tr>
+      <tr><th><code>internal/labs/cluster_objects.go</code></th><td><code>labImage</code>, the Docker-in-Docker image (tag and digest)</td></tr>
+    </tbody>
+  </table></div>
+  <div class="cols">
+    <div><h3>How a pull request is checked</h3><p>The normal <code>checks</code> workflow runs on every Renovate pull request, like any other. Go bumps run <code>go mod tidy</code> for you.</p></div>
+    <div><h3>vCluster bumps</h3><p>A new vCluster chart changes how every hosted lab starts. Those pull requests carry the <code>run-cluster-check</code> label. Run <code>KEYCLOAK_PORT=8082 make cluster-check</code> before you merge.</p></div>
+    <div><h3>What a reviewer reads</h3><p>The release notes Renovate puts in the description. For the Argo CD group, check that the CLI, chart and images all moved together. For Sysbox, update <code>sysbox_sha256_amd64</code> to the new package's digest in the same pull request. For <code>labImage</code>, check the new digest is the multi-arch index.</p></div>
+  </div>
+</section>
+
+<section id="training">
+  <div class="head"><h2>Training repos</h2></div>
+  <p>A training repo's labs pin their charts (<code>Chart.yaml</code> dependencies at exact versions), their image tags in <code>values.yaml</code>, and sometimes a raw manifest URL such as <code>https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.1/manifests/install.yaml</code>. Put this <code>renovate.json</code> at the root of each one:</p>
+  <pre><code>{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "schedule": ["before 6am on monday"],
+  "timezone": "Asia/Jerusalem",
+  "minimumReleaseAge": "14 days",
+  "labels": ["dependencies"],
+  "helmv3": { "managerFilePatterns": ["/^modules/.+/lab/.+/Chart\\.yaml$/"] },
+  "helm-values": { "managerFilePatterns": ["/^modules/.+/lab/.+/values\\.ya?ml$/"] },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Raw manifest URLs such as https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.1/manifests/install.yaml",
+      "managerFilePatterns": ["/^modules/.+/lab/.+\\.ya?ml$/", "/^modules/.+/lab/.+\\.sh$/"],
+      "matchStrings": [
+        "https://raw\\.githubusercontent\\.com/(?&lt;depName&gt;[^/\\s]+/[^/\\s]+)/(?&lt;currentValue&gt;v[^/\\s]+)/"
+      ],
+      "datasourceTemplate": "github-releases"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The Argo CD chart, its images and its manifests move together",
+      "matchPackageNames": ["argo-cd", "argoproj/argo-cd", "quay.io/argoproj/argocd"],
+      "groupName": "argo-cd"
+    },
+    {
+      "description": "Patch releases merge themselves once CI passes",
+      "matchUpdateTypes": ["patch"],
+      "automerge": true
+    },
+    {
+      "description": "Minor and major updates always wait for a person",
+      "matchUpdateTypes": ["minor", "major"],
+      "automerge": false
+    }
+  ]
+}</code></pre>
+  <p>It matches only files under <code>modules/*/lab/</code>, groups the Argo CD chart, images and manifests into one pull request, and merges patch updates by itself. Minor and major updates wait for a person.</p>
+  <h3>CI check</h3>
+  <p>Branch protection can only require a check that exists, so add <code>.github/workflows/checks.yml</code>. It downloads the <code>crucible</code> release binary (the same tarballs the GitHub Releases page lists) and runs <code>crucible lint .</code>, which fails when a lab or quiz is malformed. Adapt the <code>--repo</code> value if your Crucible releases live elsewhere.</p>
+  <pre><code>name: checks
+on: [pull_request]
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download crucible
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo Platform-Infra-Org/crucible \
+            --pattern 'crucible_*_linux_amd64.tar.gz' --output crucible.tar.gz
+          tar -xzf crucible.tar.gz --strip-components=1 --wildcards '*/crucible'
+      - name: Lint the training
+        run: ./crucible lint .</code></pre>
+  <h3>Optional: kind smoke test</h3>
+  <p>Lint cannot tell whether a chart still installs. Add this job under <code>jobs:</code> to install each lab chart on a throwaway kind cluster. It is slower (several minutes per lab), so keep it optional if your repo has many labs.</p>
+  <pre><code>  lab-smoke:   # optional: installs each lab's chart on a throwaway kind cluster
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: helm/kind-action@v1
+      - name: Install every lab chart
+        run: |
+          for c in modules/*/lab/charts/*/; do
+            helm dependency build "$c"
+            helm install "smoke-$(basename "$c")" "$c" --wait --timeout 10m
+          done</code></pre>
+</section>
+
+<section id="steps">
+  <div class="head"><h2>Steps for the platform team</h2></div>
+  <ol class="steps">
+    <li><h3>Install the Renovate app</h3><p>On the git platform, install the Renovate app (or run the self-hosted Renovate) for the Crucible repo and for every training repo with lab content.</p></li>
+    <li><h3>Add the files</h3><p>In each training repo, add <code>renovate.json</code> and <code>.github/workflows/checks.yml</code> from above to the default branch. Renovate first opens an onboarding pull request; merge it.</p></li>
+    <li><h3>Require the CI check</h3><p>In branch protection for the default branch, require the <code>lint</code> check (and <code>lab-smoke</code> if you added it) and require one approval. Without this, patch automerge has nothing to wait for.</p></li>
+    <li><h3>Decide who reviews</h3><p>Pull requests from Renovate go to the training's editors (or the owning team's seniors) in the training repo, and to the platform team in the Crucible repo. Say so in each repo's <code>CODEOWNERS</code>.</p></li>
+    <li><h3>Check the first run</h3><p>Open the Dependency Dashboard issue Renovate creates. Every lab chart and image tag should be listed. A missing one means its file is outside <code>modules/*/lab/</code>.</p></li>
+  </ol>
+</section>
+
+<section id="majors">
+  <div class="head"><h2>A major Argo CD or vCluster bump</h2></div>
+  <div class="note warn"><h3>Do not merge on a green check alone</h3><p>A major version can change values, CRDs or defaults that lint and a smoke install do not exercise.</p></div>
+  <ol class="steps">
+    <li><h3>Read the upgrade notes</h3><p>Open the project's release notes for every skipped major, and note any renamed value or removed flag.</p></li>
+    <li><h3>Try it in a lab</h3><p>Start the affected lab on a laptop or a test cluster with the branch's content, and walk through the lab steps and its checks.</p></li>
+    <li><h3>Keep the pieces in step</h3><p>For Argo CD, the lab chart, the images and the CLI in the toolbox image must agree. The Crucible repo's grouped pull request handles the CLI; merge the training repo's the same day. For vCluster, merge the Crucible pull request first, after <code>make cluster-check</code> passes, then the labs.</p></li>
+    <li><h3>Merge, then watch</h3><p>Labs run at the content SHA a training is pinned to, so a merged bump reaches trainees only when a new run is pinned. Pin it to a small team first.</p></li>
+  </ol>
+</section>
+
+<footer>Config for this repo: <code>renovate.json</code>. Keep this page current when either config changes.</footer>
+</div>
+</body>
+</html>

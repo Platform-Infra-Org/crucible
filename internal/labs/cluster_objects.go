@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	// renovate: datasource=docker depName=docker
 	labImage     = "docker:28-dind@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac" // dockerd + the compose plugin (multi-arch index); bump deliberately
 	labPod       = "lab"
 	labContainer = "dind"

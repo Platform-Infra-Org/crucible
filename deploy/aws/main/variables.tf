@@ -61,10 +61,12 @@ variable "disk_gb" {
   type    = number
   default = 100
 }
+# renovate: datasource=github-releases depName=k3s-io/k3s
 variable "k3s_version" {
   type    = string
   default = "v1.34.1+k3s1"
 }
+# renovate: datasource=github-releases depName=nestybox/sysbox
 variable "sysbox_version" {
   type        = string
   default     = "0.7.1"

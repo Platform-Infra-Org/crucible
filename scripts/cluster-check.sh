@@ -43,6 +43,7 @@ render() { # $1 = true for the dev (privileged) policy, false for the production
     --set backup.bucket=unused --set backup.region=unused --set oidc.issuer=https://unused --show-only templates/rbac.yaml \
     --set awsLabs.enabled=true --set awsLabs.labRoleArn=unused --set awsLabs.opsRoleArn=unused --set awsLabs.stateBucket=unused \
     --set awsLabs.planRoleArn=unused --set awsLabs.exportBucket=unused --set awsLabs.exportName=unused \
+    --set clusterLabs.enabled=true --set hostedClusterLabs.enabled=true --set toolboxImage=crucible-toolbox:e2e \
     | kubectl --context "$ctx" apply -f -   # no -n: the estimates Role and RoleBinding live in crucible-estimates
 }
 render true
@@ -106,13 +107,21 @@ kubectl --kubeconfig .local/kind/kubeconfig -n lab-e2edelete delete pod victim -
 kubectl --context "$ctx" delete namespace lab-e2edelete --wait=false >/dev/null
 echo "denied outside lab namespaces, allowed inside"
 
+echo "== toolbox image for cluster labs (the browser run's agent, and hosted labs on kind)"
+make toolbox TOOLBOX_TAG=e2e
+kind load docker-image crucible-toolbox:e2e --name "$name"
+
+echo "== hosted cluster lab: Forge 101 in a vCluster on kind, as the crucible service account, isolation included"
+CRUCIBLE_TEST_KUBECONFIG="$root/.local/kind/kubeconfig" CRUCIBLE_TEST_ADMIN_KUBECONFIG="$KUBECONFIG" \
+  CRUCIBLE_TEST_TOOLBOX=crucible-toolbox:e2e CRUCIBLE_TEST_PROBE_IP="$probe_ip" CRUCIBLE_TEST_API_IP="$api_ip" \
+  CRUCIBLE_CLUSTER_PRIVILEGED=1 \
+  go test -tags cluster -run TestHostedClusterLabOnKind -count=1 -timeout 25m -v ./internal/labs/
+
 echo "== cluster runner against kind (and an aws lab's workspace and terraform pod cannot reach IMDS)"
 CRUCIBLE_TEST_KUBECONFIG="$root/.local/kind/kubeconfig" CRUCIBLE_TEST_PROBE_IP="$probe_ip" CRUCIBLE_TEST_API_IP="$api_ip" \
   CRUCIBLE_TEST_NODE_IP="$node_ip" CRUCIBLE_TEST_DNS_POD="$dns_pod" CRUCIBLE_CLUSTER_PRIVILEGED=1 \
   go test -tags cluster -run 'TestAWSLabEgressOnKind' -count=1 -timeout 20m -v ./internal/labs/
 
-echo "== toolbox image for cluster labs"
-make toolbox TOOLBOX_TAG=e2e
 # the agent the spec spawns uses the kind cluster's own kubeconfig, never ~/.kube/config
 export CRUCIBLE_E2E_KUBECONFIG="$root/.local/kind/admin.kubeconfig"
 

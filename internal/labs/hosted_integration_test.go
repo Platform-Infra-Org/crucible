@@ -1,0 +1,213 @@
+//go:build cluster
+
+package labs
+
+import (
+	"context"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/tools/clientcmd"
+
+	"crucible/internal/content"
+)
+
+// TestHostedClusterLabOnKind runs Forge 101's cluster lab in a vCluster on kind (scripts/cluster-check.sh), as the
+// crucible service account with the chart's RBAC and admission policies, then checks what the spec promises: the
+// trainee is cluster-admin inside the vCluster and nothing outside it. Host-side observations and the non-Crucible
+// identity use the admin kubeconfig.
+func TestHostedClusterLabOnKind(t *testing.T) {
+	kc := os.Getenv("CRUCIBLE_TEST_KUBECONFIG")
+	if kc == "" {
+		t.Skip("run through make cluster-check")
+	}
+	client := func(path string) (*kubernetes.Clientset, error) {
+		cfg, err := clientcmd.BuildConfigFromFlags("", path)
+		if err != nil {
+			return nil, err
+		}
+		return kubernetes.NewForConfig(cfg)
+	}
+	cfg, err := clientcmd.BuildConfigFromFlags("", kc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewClusterRunner(cfg, os.Getenv("CRUCIBLE_CLUSTER_PRIVILEGED") == "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := client(os.Getenv("CRUCIBLE_TEST_ADMIN_KUBECONFIG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, probs := content.Load("../../examples/forge-101")
+	if len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	h := &HostedClusterRunner{Kube: r, Toolbox: os.Getenv("CRUCIBLE_TEST_TOOLBOX")}
+	inst := &Instance{ID: newLabID(), Runtime: "cluster"}
+	ns := labNamespace(inst.ID)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	t.Cleanup(func() { _ = h.Destroy(context.Background(), inst) })
+	if err := h.ProvisionLab(ctx, inst, tr.Module("03-cluster-heat").Lab); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+
+	// run runs a script in the lab's toolbox, against the vCluster; want0 says whether it must exit 0.
+	run := func(t *testing.T, want0 bool, script string) string {
+		t.Helper()
+		res, err := h.RunScript(ctx, inst, ScriptSpec{Service: content.ToolboxService, Script: []byte("set -eu\n" + script), Timeout: 4 * time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (res.ExitCode == 0) != want0 {
+			t.Fatalf("want exit 0 = %v, got %+v\nscript: %s", want0, res, script)
+		}
+		return res.Output
+	}
+	// refused: err must be a refusal whose message says why.
+	refused := func(t *testing.T, err error, why string) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), why) {
+			t.Fatalf("want refused with %q, got %v", why, err)
+		}
+	}
+	dry := metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}} // admission runs; nothing is stored
+
+	t.Run("charts deployed", func(t *testing.T) {
+		run(t, true, "helm list -n "+ns+" --deployed -q | grep -qx forge")
+	})
+
+	t.Run("cluster-admin inside the vCluster only", func(t *testing.T) {
+		run(t, true, `kubectl create namespace scratch
+kubectl apply -f - <<'EOF'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: { name: widgets.crucible.test }
+spec:
+  group: crucible.test
+  scope: Namespaced
+  names: { plural: widgets, singular: widget, kind: Widget }
+  versions: [{ name: v1, served: true, storage: true, schema: { openAPIV3Schema: { type: object } } }]
+EOF
+kubectl wait --for=condition=Established crd/widgets.crucible.test --timeout=60s
+`)
+		err := admin.Discovery().RESTClient().Get().AbsPath("/apis/apiextensions.k8s.io/v1/customresourcedefinitions/widgets.crucible.test").Do(ctx).Error()
+		if !apierrors.IsNotFound(err) {
+			t.Fatalf("the vCluster's CRD must not exist on the host: %v", err)
+		}
+	})
+
+	t.Run("a vCluster pod reaches the internet only", func(t *testing.T) {
+		api, err := h.apiAddress(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, true, `kubectl -n scratch run probe --image=busybox:1.37 --restart=Never -- sleep 3600
+kubectl -n scratch wait --for=condition=Ready pod/probe --timeout=180s`)
+		reach := func(host, port string) string {
+			return "kubectl -n scratch exec probe -- sh -c 'echo | nc -w 4 " + host + " " + port + "'"
+		}
+		run(t, true, reach("1.1.1.1", "443")) // control: "unreachable" below must mean blocked
+		for _, hp := range [][2]string{
+			{"169.254.169.254", "80"},                            // IMDS (cluster-check's stand-in on the node)
+			{os.Getenv("CRUCIBLE_TEST_PROBE_IP"), "80"},          // a neighbour pod
+			{os.Getenv("CRUCIBLE_TEST_API_IP"), "443"},           // the host's kubernetes.default.svc
+			{api.Addr().String(), strconv.Itoa(int(api.Port()))}, // the host API endpoint itself
+		} {
+			if hp[0] == "" {
+				t.Fatal("CRUCIBLE_TEST_PROBE_IP and CRUCIBLE_TEST_API_IP are required")
+			}
+			run(t, false, reach(hp[0], hp[1]))
+		}
+	})
+
+	t.Run("no load balancer or node port on the host", func(t *testing.T) {
+		for _, typ := range []corev1.ServiceType{corev1.ServiceTypeLoadBalancer, corev1.ServiceTypeNodePort} {
+			_, err := admin.CoreV1().Services(ns).Create(ctx, &corev1.Service{
+				ObjectMeta: metav1.ObjectMeta{Name: "lb"},
+				Spec:       corev1.ServiceSpec{Type: typ, Ports: []corev1.ServicePort{{Port: 80}}},
+			}, dry)
+			refused(t, err, "exceeded quota")
+		}
+		run(t, true, "kubectl -n scratch create service loadbalancer lb --tcp=80\nkubectl -n scratch create service nodeport np --tcp=80")
+		time.Sleep(30 * time.Second) // the syncer's tries
+		svcs, err := admin.CoreV1().Services(ns).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range svcs.Items {
+			if s.Spec.Type == corev1.ServiceTypeLoadBalancer || s.Spec.Type == corev1.ServiceTypeNodePort {
+				t.Fatalf("a %s service reached the host: %s", s.Spec.Type, s.Name)
+			}
+		}
+	})
+
+	t.Run("only Crucible marks a control pod", func(t *testing.T) {
+		_, err := admin.CoreV1().Pods(ns).Create(ctx, &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "claim", Labels: map[string]string{controlLabel: "control"}},
+			Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: "busybox:1.37"}}},
+		}, dry)
+		refused(t, err, "only Crucible may mark a lab pod")
+		run(t, true, "kubectl -n scratch run claim --image=busybox:1.37 --restart=Never --labels=crucible.io/part=control -- sleep 3600")
+		time.Sleep(30 * time.Second)
+		pods, err := admin.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: controlLabel + "=control"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range pods.Items {
+			vc := len(p.OwnerReferences) == 1 && p.OwnerReferences[0].Kind == "ReplicaSet" && strings.HasPrefix(p.OwnerReferences[0].Name, "vc-")
+			if p.Name != installerName && !vc {
+				t.Fatalf("a pod from inside the vCluster carries the control label on the host: %s", p.Name)
+			}
+		}
+	})
+
+	t.Run("crucible's own rights", func(t *testing.T) {
+		rbac := r.Client.RbacV1()
+		binding := func(name, role, subject, subjectNS string) *rbacv1.RoleBinding {
+			return &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name},
+				RoleRef:  rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "ClusterRole", Name: role},
+				Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: subject, Namespace: subjectNS}}}
+		}
+		_, err := rbac.RoleBindings(ns).Create(ctx, binding(installerName, "cluster-admin", installerName, ns), dry)
+		refused(t, err, "forbidden") // RBAC's escalation check: Crucible may bind crucible-vcluster only
+		_, err = rbac.RoleBindings(ns).Create(ctx, binding(installerName, "crucible-vcluster", "default", ns), dry)
+		refused(t, err, "may only bind crucible-vcluster to a lab-<id> namespace's own vcluster-installer")
+		_, err = rbac.RoleBindings("crucible-estimates").Create(ctx, binding(installerName, "crucible-vcluster", installerName, "crucible-estimates"), dry)
+		refused(t, err, "may only bind crucible-vcluster to a lab-<id> namespace's own vcluster-installer")
+		sa := func(name string) *corev1.ServiceAccount {
+			return &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: name}}
+		}
+		_, err = r.Client.CoreV1().ServiceAccounts(ns).Create(ctx, sa("other"), dry)
+		refused(t, err, "may only create the service account vcluster-installer, in a lab-<id> namespace")
+		_, err = r.Client.CoreV1().ServiceAccounts("crucible-estimates").Create(ctx, sa(installerName), dry)
+		refused(t, err, "may only create the service account vcluster-installer, in a lab-<id> namespace")
+	})
+
+	t.Run("destroy leaves nothing", func(t *testing.T) {
+		if err := h.Destroy(ctx, inst); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(3 * time.Minute)
+		for {
+			_, err := admin.CoreV1().Namespaces().Get(ctx, ns, metav1.GetOptions{})
+			if apierrors.IsNotFound(err) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s still there 3 min after Destroy: %v", ns, err)
+			}
+			time.Sleep(5 * time.Second)
+		}
+	})
+}

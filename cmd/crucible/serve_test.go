@@ -200,3 +200,26 @@ func TestCommaList(t *testing.T) {
 		}
 	}
 }
+
+func TestHostedClusterLabsNeedToolboxAndLabCluster(t *testing.T) {
+	kube := &labs.ClusterRunner{}
+	for _, c := range []struct {
+		img  string
+		kube *labs.ClusterRunner
+	}{{"", kube}, {"toolbox:1", nil}, {"", nil}} {
+		if _, err := clusterLabRunner(nil, c.img, c.kube, true); err == nil ||
+			err.Error() != "CRUCIBLE_HOSTED_CLUSTER_LABS needs CRUCIBLE_TOOLBOX_IMAGE and CRUCIBLE_LAB_CLUSTER=1" {
+			t.Fatalf("img %q kube %v: %v", c.img, c.kube != nil, err)
+		}
+	}
+	if cr, err := clusterLabRunner(nil, "", kube, false); cr != nil || err != nil {
+		t.Fatalf("no toolbox: %v %v", cr, err)
+	}
+	cr, err := clusterLabRunner(nil, "toolbox:1", kube, false)
+	if err != nil || cr.Hosted != nil || cr.Kube != kube { // off: Kube still ends hosted labs left from before
+		t.Fatalf("hosted off: %+v %v", cr, err)
+	}
+	if cr, err = clusterLabRunner(nil, "toolbox:1", kube, true); err != nil || cr.Hosted == nil || cr.Hosted.Kube != kube || cr.Hosted.Toolbox != "toolbox:1" {
+		t.Fatalf("hosted on: %+v %v", cr, err)
+	}
+}

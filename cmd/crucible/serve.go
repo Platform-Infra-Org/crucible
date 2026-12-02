@@ -238,10 +238,6 @@ func run(ctx context.Context) error {
 	}
 	runners := map[string]labs.Runner{"local": labs.LocalRunner{Hub: hub}}
 	estimators := map[string]labs.Estimator{"local": rates}
-	if img := os.Getenv("CRUCIBLE_TOOLBOX_IMAGE"); img != "" {
-		runners["cluster"], estimators["cluster"] = labs.AgentClusterRunner{Hub: hub, Toolbox: img}, labs.FixedRates{} // free: the trainee's cluster
-		slog.Info("cluster labs enabled (on trainees' own clusters)", "toolbox", img)
-	}
 	var kube *labs.ClusterRunner
 	legacy := os.Getenv("CRUCIBLE_CLUSTER_LABS") == "1"
 	if legacy {
@@ -261,6 +257,13 @@ func run(ctx context.Context) error {
 		if kube, err = labs.NewClusterRunner(cfg, privileged); err != nil {
 			return fmt.Errorf("lab cluster: %w", err)
 		}
+	}
+	cr, err := clusterLabRunner(hub, os.Getenv("CRUCIBLE_TOOLBOX_IMAGE"), kube, os.Getenv("CRUCIBLE_HOSTED_CLUSTER_LABS") == "1")
+	if err != nil {
+		return err
+	}
+	if cr != nil {
+		runners["cluster"], estimators["cluster"] = *cr, labs.FixedRates{} // free: the trainee's cluster, or Crucible's fixed node
 	}
 	var cloud awscloud.Cloud
 	var awsRegions []string
@@ -495,4 +498,22 @@ func commaList(s string) []string {
 		}
 	}
 	return out
+}
+
+// clusterLabRunner: cluster labs run on trainees' own clusters when a toolbox image is set, and also on Crucible's
+// cluster when hosted is on, which needs the lab cluster. Nil: no cluster labs.
+func clusterLabRunner(hub *agenthub.Hub, img string, kube *labs.ClusterRunner, hosted bool) (*labs.ClusterLabRunner, error) {
+	if hosted && (img == "" || kube == nil) {
+		return nil, errors.New("CRUCIBLE_HOSTED_CLUSTER_LABS needs CRUCIBLE_TOOLBOX_IMAGE and CRUCIBLE_LAB_CLUSTER=1")
+	}
+	if img == "" {
+		return nil, nil
+	}
+	cr := &labs.ClusterLabRunner{Agent: labs.AgentClusterRunner{Hub: hub, Toolbox: img}, Kube: kube}
+	slog.Info("cluster labs enabled (on trainees' own clusters)", "toolbox", img)
+	if hosted {
+		cr.Hosted = &labs.HostedClusterRunner{Kube: kube, Toolbox: img}
+		slog.Info("hosted cluster labs enabled (vCluster on Crucible's cluster)")
+	}
+	return cr, nil
 }

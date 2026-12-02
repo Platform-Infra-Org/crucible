@@ -10,10 +10,18 @@ Not every lab runs on your laptop. The badge in the lab's header tells you where
 
 ## Cluster labs
 
-A cluster lab runs on a Kubernetes cluster you choose, through your laptop agent: a kind cluster on your laptop, or
-a remote one you can use. Pick it under **Run it on** before you start; the list is the contexts in your kubeconfig.
-The lab installs into its own namespace there, your terminals open in a toolbox pointed at it, and ending the lab
-removes it. It costs nothing in Crucible: the cluster is yours.
+A cluster lab runs on a Kubernetes cluster you pick under **Run it on** before you start. It costs nothing in
+Crucible either way.
+
+- **Crucible's cluster**, first in the list when your install offers it: nothing to install and no agent needed.
+  You get a private virtual cluster of your own on Crucible's cluster, and you are its administrator: you can create
+  namespaces, CRDs and cluster roles in it. Your terminals open in a toolbox pointed at it, checks run on Crucible's
+  side, and ending the lab removes the virtual cluster and everything in it.
+- **A cluster of your own**, through your laptop agent: a kind cluster on your laptop, or a remote one you can use.
+  The rest of the list is the contexts in your kubeconfig. The lab installs into its own namespace there, your
+  terminals open in a toolbox pointed at it, and ending the lab removes it.
+
+The rest of this section is about a cluster of your own.
 
 The list follows your kubeconfig while the page is open: start the agent, or make a cluster with
 `crucible agent cluster up` (remove it later with `crucible agent cluster down`), and it shows up without a reload. If the agent isn't running, **Connect your laptop** says how to start it.
@@ -25,10 +33,11 @@ first). Whoever runs a shared cluster can find the details in
 [Clusters for cluster labs](/docs/admins/clusters-for-cluster-labs).
 
 While it runs, **On your cluster** on the lab page shows each release as Ready, Starting or Failing. Results are
-self-reported, as for laptop labs.
+self-reported, as for laptop labs (on Crucible's cluster they are not: the checks run there).
 
 If a lab creates cluster-wide resources, it says so, and you tick a box to go ahead. Some of those (CRDs) may stay
-on the cluster afterwards.
+on your cluster afterwards. On Crucible's cluster there is nothing to agree to: they live in your virtual cluster and
+go with it.
 
 A lab that ends while your agent isn't running (its time ran out, say) stays on your cluster until the agent connects
 again; then it is removed. If you deleted its cluster or its context in the meantime, the agent forgets the lab, and

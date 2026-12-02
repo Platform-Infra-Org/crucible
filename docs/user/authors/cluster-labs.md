@@ -9,6 +9,9 @@ A cluster lab installs Helm charts on a Kubernetes cluster the trainee picks fro
 laptop agent: a kind cluster on the laptop or a remote one. It costs nothing in Crucible. Add one with the **Cluster
 lab** block, then fill in the charts.
 
+Where the install offers it, trainees can pick **Crucible's cluster** instead: the same lab runs there unchanged, in a
+private virtual cluster (a vCluster) of the trainee's own. See [On Crucible's cluster](#on-crucibles-cluster).
+
 To try a lab you are writing, `crucible agent cluster up` makes a kind cluster called `crucible` on your laptop (it
 needs only Docker), and the agent offers it under **Run it on**. `crucible agent cluster down` removes it. Trainees
 without a cluster are pointed to the same command.
@@ -55,4 +58,23 @@ tasks:
 - **Cluster-wide resources.** CRDs, ClusterRoles, StorageClasses and the like need `cluster_wide: true`. Lint warns,
   and the agent refuses a lab whose rendered charts create them without it. Helm never deletes CRDs from a chart's
   `crds/` folder, so they stay on the cluster after the lab: say so in the instructions.
-- **Results are self-reported**, as for laptop labs: they come from the trainee's machine.
+- **Results are self-reported**, as for laptop labs: they come from the trainee's machine. On Crucible's cluster
+  they are not.
+
+## On Crucible's cluster
+
+Nothing in the lab file changes. The charts install into `lab-<id>` inside a virtual cluster made for the lab, the
+toolbox and checks run on Crucible's side, and ending the lab deletes the virtual cluster with everything in it.
+
+- **Cluster-wide resources work.** The trainee is the virtual cluster's administrator, so CRDs, cluster roles and
+  extra namespaces are fine, and they go when the lab ends. A chart that creates them still needs `cluster_wide: true`.
+- **No `LoadBalancer` or `NodePort` services.** They would open a port on Crucible's node, so the cluster refuses
+  them. Use a `ClusterIP` service and reach it from the toolbox (`kubectl port-forward`, or its DNS name).
+- **Images must be pullable from Crucible's node.** Name images from registries the install can reach (the
+  install's firewall may allow only some); an image only on the trainee's laptop won't do.
+- **Room is limited.** A lab, its virtual cluster and toolbox included, shares 1.5 CPUs and 3 GiB of memory in
+  requests, 40 pods, and 5 volume claims of 10 GiB in all. A container that names no resources asks for 50m CPU and
+  64 MiB and may use 500m and 512 MiB; none may use more than 2 CPUs and 2 GiB. Pods past these are refused, so the
+  chart's install times out. When Crucible's node itself is full, the lab fails to start with a "no room" message.
+- **No way out to private networks.** Pods reach the internet and each other, never the node, the cloud's metadata
+  service or other labs.

@@ -941,5 +941,18 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar { background: var(--danger); }
   .user-menu { position: static; }
   .user-card { left: 1rem; right: 1rem; width: auto; }
 }
-.resources-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.5rem 1.5rem; }
+/* The size panel: its verdict, then one row per value (asks for | most per lab), then, for approvers, the room. */
+.lobby .resources { width: min(100%, 32rem); margin: 0 auto 1.25rem; text-align: left; } /* lines up with the picker */
+.approval .resources { margin-top: 1rem; }
+.resources-table td { font-variant-numeric: tabular-nums; white-space: nowrap; } /* "1.5 CPU" stays on one line */
+.resources-table td strong { white-space: normal; }
+.resources .room-pair:first-child { min-width: 12rem; } /* the memory meters line up down the rows */
+.resources-table tbody th { font-size: inherit; text-transform: none; letter-spacing: normal; font-weight: 400; }
+.resources .room-pair { display: inline-flex; align-items: center; gap: 0.4rem; margin-right: 1.25rem; white-space: nowrap; }
 .resources meter { width: 5rem; }
+@media (max-width: 640px) {
+  .resources .facts.room { grid-template-columns: minmax(0, 1fr); } /* the label above its meters: no word-per-line column */
+  .resources .facts.room dd { margin: 0 0 0.5rem; }
+  .approval > .facts { grid-template-columns: minmax(0, 1fr); gap: 0; } /* a request's facts stack: no word-per-line column */
+  .approval > .facts dd { margin: 0 0 0.5rem; }
+}

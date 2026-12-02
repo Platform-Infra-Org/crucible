@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
 import { ClusterPick } from './ClusterPick'
 import { ReleaseHealth } from './ReleaseHealth'
 
@@ -17,7 +18,11 @@ describe('cluster labs', () => {
     expect(h.indexOf('Crucible&#x27;s cluster · nothing to install')).toBeGreaterThan(-1)
     expect(h.indexOf('Crucible&#x27;s cluster')).toBeLessThan(h.indexOf('kind-dev · 127.0.0.1:1'))
     expect(h).not.toContain('type="checkbox"')
-    expect(renderToStaticMarkup(<ClusterPick contexts={cs.slice(0, 1)} value="" onChange={() => {}} clusterWide={false} consent onConsent={() => {}} />)).not.toContain('crucible agent cluster up')
+    const only = renderToStaticMarkup(<MemoryRouter><ClusterPick contexts={cs.slice(0, 1)} value="" onChange={() => {}} clusterWide={false} consent onConsent={() => {}} /></MemoryRouter>)
+    expect(only).not.toContain('crucible agent cluster up')
+    expect(only).toContain('To run it on a cluster of your own') // spec §5: the agent is a note under the picker, not a blocker
+    expect(only).toContain('href="/connect"')
+    expect(h).not.toContain('To run it on a cluster of your own') // the agent's clusters are already listed
     expect(renderToStaticMarkup(<ClusterPick contexts={cs} value="kind-dev" onChange={() => {}} clusterWide consent={false} onConsent={() => {}} />)).toContain('type="checkbox"')
   })
   test('no contexts says how to get one', () => {

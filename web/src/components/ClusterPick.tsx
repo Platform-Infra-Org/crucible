@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import type { KubeContext } from '../types'
 
 // ClusterPick: which context of the trainee's kubeconfig the lab runs on, and consent for a cluster-wide lab.
@@ -20,7 +21,10 @@ export function ClusterPick({ contexts, value, onChange, clusterWide, consent, o
           {contexts.map((c) => <option key={c.name} value={c.name}>{c.hosted ? "Crucible's cluster · nothing to install" : `${c.name} · ${c.server || 'no server'}`}</option>)}
         </select>
       </label>
-      <p className="muted">The lab installs into its own namespace there and is removed when it ends.</p>
+      <p className="muted">
+        The lab installs into its own namespace there and is removed when it ends.
+        {contexts.every((c) => c.hosted) && <> To run it on a cluster of your own instead, <Link to="/connect">connect your laptop</Link>: its clusters show up here.</>}
+      </p>
       {clusterWide && !contexts.find((c) => c.name === value)?.hosted && (
         <label className="check">
           <input type="checkbox" checked={consent} onChange={(e) => onConsent(e.target.checked)} />

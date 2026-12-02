@@ -18,7 +18,8 @@ Crucible either way.
   namespaces, CRDs and cluster roles in it. Your terminals open in a toolbox pointed at it, checks run on Crucible's
   side, and ending the lab removes the virtual cluster and everything in it. Only a few labs run there at once; when
   it is full you see *Crucible's cluster is full right now (3 labs running). Try again later, or pick a cluster of
-  your own.* Try again once someone ends theirs, or pick your own cluster from the list.
+  your own.* Try again once someone ends theirs, or pick your own cluster from the list. When Crucible's cluster is
+  the only choice, a line under the list says how to add your own: **connect your laptop**, and its clusters show up.
 - **A cluster of your own**, through your laptop agent: a kind cluster on your laptop, or a remote one you can use.
   The rest of the list is the contexts in your kubeconfig. The lab installs into its own namespace there, your
   terminals open in a toolbox pointed at it, and ending the lab removes it.
@@ -101,4 +102,10 @@ could not finish goes back to sleep within about 20 minutes, and then **Wake it*
 **Labs** in the top bar lists every lab you have started, with its state in words (*Waiting for approval*, *Starting*, *Running*, *Ending*, *Ended*, *Failed to start*, *Rejected*, *Request expired*, *Asleep*, *Waking*), when it started and, while it runs, when it
 ends. **Open** takes you back into it.
 
-On a lab's page, a **size panel** shows what the lab asks for beside the most one lab may have on Crucible's cluster. It says when the lab waits for an approver on Crucible's cluster, when it is over the limit (it would be refused there), and when it doesn't fit right now. Only approvers also see the cluster's room.
+On a lab's page, while Crucible's cluster is picked (or nothing is yet), a **size panel** first says what the lab's size
+means: *It fits right now and starts at once*; *Bigger than a default lab, so an approver decides before it starts* (the
+button then reads **Request approval**); *Crucible's cluster has no room for it right now* (try again later, or pick a
+cluster of your own); or *Too big for Crucible's cluster* (the button stays off: tell the training's editors, or pick
+a cluster of your own). Under it, one row per value: what the lab asks for beside the most one lab may have, with
+*Over the limit* on any value past it. Pick a cluster of your own and the panel goes: the size only counts on
+Crucible's cluster. Only approvers also see the cluster's room.

@@ -205,3 +205,20 @@
 - [ ] **Step 2:** Tasks with checks (toolbox, `bash`): (1) Argo CD is up — `crucible ready`; (2) log in — the trainee runs `argocd login --core` and `argocd app list` works (check: `argocd --core app list` exits 0); (3) create Application `guestbook` from `https://github.com/argoproj/argocd-example-apps` path `guestbook` into namespace `guestbook` with `CreateNamespace=true` (check: the Application exists with that source); (4) sync it — check `status.sync.status == Synced` and `status.health.status == Healthy` via `kubectl get application guestbook -n argocd -o json | jq`; (5) drift — scale the deployment by hand, check Argo CD reports `OutOfSync`, then sync back. Hints for each.
 - [ ] **Step 3:** `make build && ./bin/crucible lint examples/forge-argo` → clean. Do not add it to `examples/platform`.
 - [ ] **Step 4:** Commit `feat(examples): Forge Argo, a GitOps lab with Argo CD`.
+
+### Task 11: Hosted labs can't use up the cluster
+
+**Files:**
+- Modify: `internal/labs/service.go` (Start), `internal/labs/clusterlab_runner.go` (cap field), `cmd/crucible/serve.go`, `deploy/helm/crucible/values.yaml`, `templates/crucible.yaml`, `templates/postgres.yaml`, `templates/backup.yaml`, new `templates/priorityclass.yaml`, `deploy/helm/test.sh`, `deploy/aws/main/{variables.tf,main.tf,main.tftest.hcl}`, `scripts/cluster-check.sh` (apply the priority class too), `docs/deploy-architecture.html`, `docs/aws-deploy.html`, `docs/user/authors/cluster-labs.md` and the trainee page
+- Test: `internal/labs/hosted_service_test.go` (or the existing service test file)
+
+**Interfaces:**
+- Consumes: `ClusterLabRunner` (Task 5), `HostedContext`.
+- Produces: `ClusterLabRunner.MaxHosted int` (0 = no hosted labs allowed only if Hosted is nil; with Hosted set, 0 means the default 3); env `CRUCIBLE_HOSTED_CLUSTER_MAX_LABS` (positive integer, default 3); Helm `hostedClusterLabs.maxLabs: 3`; Terraform `hosted_cluster_max_labs` (number, default 3).
+
+- [ ] **Step 1: Failing tests (DB harness):** with `MaxHosted = 2` and two hosted rows in `provisioning`/`ready`, a third hosted `Start` returns `apperr.Conflict` with `Crucible's cluster is full right now (2 labs running). Try again later, or pick a cluster of your own.`; an agent-cluster start for the same user still succeeds; rows in `destroyed`/`failed` don't count; two concurrent hosted starts with one slot left produce exactly one lab (serialize with `pg_advisory_xact_lock` around count + insert, or the repo's existing locking pattern if one fits).
+- [ ] **Step 2:** `crucible serve` parses `CRUCIBLE_HOSTED_CLUSTER_MAX_LABS` (refuse non-positive or non-integer with `CRUCIBLE_HOSTED_CLUSTER_MAX_LABS must be a positive whole number`); test it.
+- [ ] **Step 3:** Helm: `templates/priorityclass.yaml` renders PriorityClass `crucible-platform` (value `1000000`, `globalDefault: false`, description `Crucible itself: schedules ahead of labs`) always; API, Postgres and backup pods set `priorityClassName: crucible-platform`; `hostedClusterLabs.maxLabs` → env when hosted is on. `deploy/helm/test.sh` asserts all of it. `cluster-check.sh` applies the priority class alongside rbac.yaml.
+- [ ] **Step 4:** Terraform `hosted_cluster_max_labs` → `hostedClusterLabs.maxLabs`; `terraform test` covers it.
+- [ ] **Step 5:** Docs: deploy-architecture (capacity: per-lab quota, the cap, priority), aws-deploy (how to size `hosted_cluster_max_labs` to the node: about 3 GiB of requests per lab, 16 GiB on the default t3a.xlarge → 3), author/trainee pages (the "full" message). `go test ./internal/docs`.
+- [ ] **Step 6:** `go test -race ./internal/labs/ ./cmd/...`, `bash deploy/helm/test.sh`, `terraform test` → PASS. Commit `feat(labs): a cap on hosted labs, and Crucible schedules ahead of them`.

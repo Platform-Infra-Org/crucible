@@ -252,6 +252,11 @@ variable "hosted_cluster_max_lab" {
     condition     = alltrue([for k in keys(var.hosted_cluster_max_lab) : contains(["cpu", "memory", "cpu_limit", "memory_limit", "pods", "storage"], k)])
     error_message = "hosted_cluster_max_lab keys are cpu, memory, cpu_limit, memory_limit, pods and storage."
   }
+  validation {
+    condition = alltrue([for k, v in var.hosted_cluster_max_lab : k == "pods" ? can(regex("^[1-9][0-9]*$", v)) : (
+    can(regex("^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$", v)) && can(regex("[1-9]", v)))])
+    error_message = "hosted_cluster_max_lab values are positive Kubernetes quantities, such as \"4\", \"1500m\" or \"8Gi\"; pods a positive whole number."
+  }
 }
 
 # Email (optional). Without smtp_addr Crucible sends no email; Slack/Teams webhooks still work.

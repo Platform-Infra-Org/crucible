@@ -3,7 +3,7 @@ package labs
 import (
 	"context"
 	"errors"
-	"fmt"
+	"log/slog"
 
 	ap "crucible/internal/agentproto"
 	"crucible/internal/apperr"
@@ -45,11 +45,18 @@ func (c ClusterLabRunner) ceiling() Resources {
 
 // capacity reads Crucible's cluster now; HostedRunning and HostedMax are left to the caller, which has the database.
 func (c ClusterLabRunner) capacity(ctx context.Context) (Capacity, error) {
-	return c.Hosted.Kube.Capacity(ctx, c.CrucibleNamespace, c.System)
+	ns := c.CrucibleNamespace
+	if ns == "" {
+		ns = "crucible" // never "": that would list the pods of every namespace
+	}
+	return c.Hosted.Kube.Capacity(ctx, ns, c.System)
 }
 
+// roomUnreadMsg is what a trainee is told when Crucible's cluster can't be read; the cause is logged, never shown.
+const roomUnreadMsg = "Crucible's cluster can't be checked right now. Try again later, or pick a cluster of your own."
+
 // room says in plain words why a hosted lab can't start now: it asks for more than one lab may have, or its
-// reservation is more than the cluster has free. "" when it can. err: the cluster couldn't be read.
+// reservation is more than the cluster has free. "" when it can. err: the cluster couldn't be read (Unavailable, plain).
 func (c ClusterLabRunner) room(ctx context.Context, lab *content.Lab) (string, error) {
 	r := ResourcesOf(lab)
 	if err := CheckCeiling(r, c.ceiling()); err != nil {
@@ -57,7 +64,8 @@ func (c ClusterLabRunner) room(ctx context.Context, lab *content.Lab) (string, e
 	}
 	capa, err := c.capacity(ctx)
 	if err != nil {
-		return "", fmt.Errorf("reading Crucible's cluster: %w", err)
+		slog.Warn("reading Crucible's cluster failed", "err", err)
+		return "", apperr.Wrap(apperr.Unavailable, roomUnreadMsg)
 	}
 	if err := CheckFit(r, capa); err != nil {
 		return err.Error(), nil
@@ -130,9 +138,11 @@ func (c ClusterLabRunner) ProvisionLab(ctx context.Context, inst *Instance, lab 
 	}
 	// checked at start too; again here, as an approved lab's room may have gone while it waited
 	// ponytail: two labs starting at the same moment can both pass; the cap on hosted labs is the hard stop
-	if why, err := c.room(ctx, lab); err != nil {
-		return err
-	} else if why != "" {
+	why, err := c.room(ctx, lab)
+	if err != nil {
+		why = roomUnreadMsg // the lab's error is shown as is: no kind suffix
+	}
+	if why != "" {
 		return errors.New(why)
 	}
 	return c.Hosted.ProvisionLab(ctx, inst, lab)

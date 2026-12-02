@@ -11,7 +11,9 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	ap "crucible/internal/agentproto"
 	"crucible/internal/apperr"
@@ -42,7 +44,7 @@ func hostedFx(t *testing.T) *fx {
 	}
 	agent, _ := agentFake(true, ap.KubeContext{Name: "kind-dev"})
 	cs := hostedCluster(func(*corev1.Pod) {}) // the installer never finishes
-	f.s.Runners["cluster"] = ClusterLabRunner{Agent: agent, Hosted: hostedRunner(cs, &fakeExec{}), MaxHosted: 2}
+	f.s.Runners["cluster"] = ClusterLabRunner{Agent: agent, Hosted: hostedRunner(cs, &fakeExec{}), MaxHosted: 2, CrucibleNamespace: "crucible"}
 	f.s.Estimators["cluster"] = FixedRates{}
 	t.Cleanup(func() { settleHosted(t, f, cs) })
 	return f
@@ -288,5 +290,51 @@ func TestHostedLabCapacityViews(t *testing.T) {
 	ml, err = f.s.ModuleLab(ctx, f.u, "forge", "forge-101", "03-cluster-heat")
 	if err != nil || ml.Capacity == nil || ml.Capacity.Fits {
 		t.Fatalf("the lobby once the room is gone: %+v %v", ml.Capacity, err)
+	}
+}
+
+// The lobby says, for a pick of Crucible's cluster, whether the lab would wait for an approver or be refused.
+func TestHostedLabCapacityFlags(t *testing.T) {
+	f := hostedFx(t)
+	for _, tc := range []struct {
+		size        content.LabResources
+		above, over bool
+	}{
+		{content.LabResources{}, false, false},
+		{content.LabResources{Memory: "4Gi"}, true, false},
+		{content.LabResources{Storage: "60Gi"}, false, true},
+		{content.LabResources{CPU: "6"}, true, true},
+	} {
+		f.sizeLab(t, tc.size)
+		ml, err := f.s.ModuleLab(context.Background(), f.u, "forge", "forge-101", "03-cluster-heat")
+		if err != nil || ml.Capacity == nil || ml.Capacity.AboveDefault != tc.above || ml.Capacity.OverCeiling != tc.over {
+			t.Errorf("%+v: %+v %v", tc.size, ml.Capacity, err)
+		}
+	}
+}
+
+// When Crucible's cluster can't be read, the trainee gets a plain message, never the Kubernetes error behind it.
+func TestHostedLabWhenTheClusterCantBeRead(t *testing.T) {
+	f := hostedFx(t)
+	ctx := context.Background()
+	const msg = "Crucible's cluster can't be checked right now. Try again later, or pick a cluster of your own."
+	f.sizeLab(t, content.LabResources{Memory: "4Gi"})
+	pending, err := f.s.Start(ctx, f.u, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext})
+	if err != nil || pending.State != PendingApproval {
+		t.Fatalf("%+v %v", pending, err)
+	}
+	cs := f.s.Runners["cluster"].(ClusterLabRunner).Hosted.Kube.Client.(*fake.Clientset)
+	cs.PrependReactor("list", "nodes", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New(`nodes is forbidden: User "system:serviceaccount:crucible:crucible" cannot list resource "nodes"`)
+	})
+	_, err = f.s.Start(ctx, f.other, "forge", "forge-101", "03-cluster-heat", StartOptions{Context: HostedContext})
+	if !errors.Is(err, apperr.Unavailable) || !strings.HasPrefix(err.Error(), msg) || strings.Contains(err.Error(), "forbidden") {
+		t.Fatalf("start: %v", err)
+	}
+	if _, err := f.s.Decide(ctx, f.leader, pending.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.waitState(t, f.u, pending.ID, Failed); got.Error != msg {
+		t.Fatalf("an approved lab's error: %q", got.Error)
 	}
 }

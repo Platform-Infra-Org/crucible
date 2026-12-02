@@ -176,8 +176,10 @@ func viewOf(r Resources) ResourcesView {
 // CapacityView is what the lobby and an approver see of a hosted lab's size: what it asks for beside the per-lab
 // ceiling, whether its reservation fits what is free now, and (for those who may approve it) the cluster itself.
 type CapacityView struct {
-	Requested ResourcesView `json:"requested"`
-	Ceiling   ResourcesView `json:"ceiling"`
-	Cluster   *Capacity     `json:"cluster,omitempty"`
-	Fits      bool          `json:"fits"`
+	Requested    ResourcesView `json:"requested"`
+	Ceiling      ResourcesView `json:"ceiling"`
+	Cluster      *Capacity     `json:"cluster,omitempty"`
+	Fits         bool          `json:"fits"`          // its reservation fits what is free now
+	AboveDefault bool          `json:"above_default"` // on Crucible's cluster it waits for an approver
+	OverCeiling  bool          `json:"over_ceiling"`  // on Crucible's cluster it is refused
 }

@@ -212,7 +212,7 @@ grep -A2 'resources: \[clusterroles\]' <<<"$cl" | grep -q 'resourceNames: \[cruc
 if grep -qE '"\*"|- \*$|\[\*\]|escalate|impersonate|\broles\b' <<<"$cl"; then echo "crucible-labs: no wildcards, no escalation, no roles"; exit 1; fi
 # Reading the room: list nodes and resource quotas cluster-wide, and pods only in Crucible's own namespace. Read-only.
 grep -A1 'resources: \[nodes, resourcequotas\]' <<<"$cl" | grep -q 'verbs: \[list\]' || { echo "crucible-labs: list nodes and resourcequotas"; exit 1; }
-grep -A1 'resources: \[pods\]' <<<"$cl" | grep -q 'verbs: \[[^]]*list' && { echo "crucible-labs: no cluster-wide pod list"; exit 1; }
+grep -E -A1 'resources: \[([^]]*, )?pods(, [^]]*)?\]' <<<"$cl" | grep -q 'verbs: \[[^]]*list' && { echo "crucible-labs: no cluster-wide pod list"; exit 1; }
 cap=$(named Role crucible-capacity)
 for want in 'namespace: default' 'resources: \[pods\]' 'verbs: \[list\]'; do
   grep -q -- "$want" <<<"$cap" || { echo "capacity Role: missing $want"; exit 1; }

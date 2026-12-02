@@ -703,7 +703,8 @@ func (s *Service) capacityView(ctx context.Context, cl ClusterLabRunner, lab *co
 		return nil, err
 	}
 	c.HostedMax = cl.maxHosted()
-	v := &CapacityView{Requested: viewOf(r), Ceiling: viewOf(cl.ceiling()), Fits: CheckFit(r, c) == nil}
+	v := &CapacityView{Requested: viewOf(r), Ceiling: viewOf(cl.ceiling()), Fits: CheckFit(r, c) == nil,
+		AboveDefault: AboveDefault(r), OverCeiling: CheckCeiling(r, cl.ceiling()) != nil}
 	if withCluster {
 		v.Cluster = &c
 	}

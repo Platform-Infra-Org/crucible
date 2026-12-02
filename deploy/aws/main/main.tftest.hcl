@@ -311,6 +311,37 @@ run "hosted_cluster_labs_reach_helm" {
   }
 }
 
+run "hosted_cluster_max_lab_values_are_quantities" {
+  command = plan
+  variables {
+    hosted_cluster_max_lab = { memory = "lots" }
+  }
+  expect_failures = [var.hosted_cluster_max_lab]
+}
+
+run "hosted_cluster_max_lab_values_are_positive" {
+  command = plan
+  variables {
+    hosted_cluster_max_lab = { cpu = "0m" }
+  }
+  expect_failures = [var.hosted_cluster_max_lab]
+}
+
+run "hosted_cluster_max_lab_pods_are_whole" {
+  command = plan
+  variables {
+    hosted_cluster_max_lab = { pods = "1.5" }
+  }
+  expect_failures = [var.hosted_cluster_max_lab]
+}
+
+run "hosted_cluster_max_lab_takes_quantities" {
+  command = plan
+  variables {
+    hosted_cluster_max_lab = { cpu = "1500m", memory = "0.5Gi", cpu_limit = "16", memory_limit = "16Gi", pods = "100", storage = "50Gi" }
+  }
+}
+
 run "hosted_cluster_max_lab_keys_are_known" {
   command = plan
   variables {

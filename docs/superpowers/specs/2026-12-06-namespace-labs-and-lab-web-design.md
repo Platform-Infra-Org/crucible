@@ -62,6 +62,10 @@ Instead of the installer pod and the vCluster:
   scripts; the namespace already exists, so no namespace script). `CheckRendered` runs as for any lab that isn't
   `cluster_wide`. A chart that creates something the role doesn't allow fails with Kubernetes' own "forbidden"
   message, which the lab's error shows.
+- **Admission, for both kinds** (the trainee here holds pod and service writes): a Service in `lab-*` may not set
+  `spec.externalIPs` (policy `crucible-lab-external-ips`: kube-proxy would capture that address for every pod on the
+  node, CVE-2020-8554); the toolbox pod `lab` may be created or changed only by Crucible's service account (Crucible
+  runs checks in it, so a trainee's own pod named `lab` would forge results).
 - Ending the lab deletes the namespace, as today.
 
 ### 1.3 Size, reservation and not overprovisioning

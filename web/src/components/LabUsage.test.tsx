@@ -9,15 +9,23 @@ const usage: U = {
   requested: { cpu: '250m', memory: '512Mi', pods: '3', storage: '1Gi' }, live: { cpu: '100m', memory: '256Mi' }, share: { cpu_percent: 12.6, memory_percent: 0.2 },
 }
 
-test('the panel: kind, live words in one status region, meters, share', () => {
+test('the panel: kind and live words (not a live region: they change on every poll), captioned meters, share', () => {
   const h = renderToStaticMarkup(<LabUsage usage={usage} />)
   expect(h).toContain('What this lab uses')
   expect(h).toContain('Namespace lab. Using 0.1 CPU and 256 MiB right now.')
-  expect(h.match(/role="status"/g)).toHaveLength(1)
+  expect(h).not.toContain('role="status"')
+  expect(h).not.toContain('aria-live')
   expect(h.match(/<meter/g)).toHaveLength(2)
+  expect(h).toContain('aria-valuetext="0.25 CPU of 2 CPU reserved"')
+  expect(h).toContain('aria-valuetext="512 MiB of 4 GiB reserved"')
   expect(h).toContain('0.25 CPU of 2 CPU reserved')
   expect(h).toContain('3 of 20')
   expect(h).toContain('13% of Crucible&#x27;s cluster CPU and under 1% of its memory')
+})
+
+test('an unreadable quantity gives the meters numbers, not NaN', () => {
+  const h = renderToStaticMarkup(<LabUsage usage={{ ...usage, reserved: { ...usage.reserved, cpu: 'lots' }, requested: { ...usage.requested, memory: '' } }} />)
+  expect(h).not.toContain('NaN')
 })
 
 test('no metrics says so', () => {

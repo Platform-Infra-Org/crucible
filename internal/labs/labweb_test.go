@@ -292,7 +292,9 @@ func TestLabWebAuthOutcomes(t *testing.T) {
 
 	// enter: a valid token for this host → 302 to / with the cookie
 	w := f.auth(t, authReq{host: host, uri: "/_crucible/enter?t=" + k.token(in.ID, "argocd", f.u.ID, now)})
-	if w.Code != http.StatusFound || w.Header().Get("Location") != "/" {
+	// absolute: Traefik resolves a relative Location against the auth URL, not the lab's host
+	home := "http://argocd-" + in.ID + ".lab.localhost:18081/"
+	if w.Code != http.StatusFound || w.Header().Get("Location") != home {
 		t.Fatalf("enter: %d %v", w.Code, w.Header())
 	}
 	cs := w.Result().Cookies()
@@ -315,8 +317,21 @@ func TestLabWebAuthOutcomes(t *testing.T) {
 		t.Errorf("with a tossed cookie first: %d", w.Code)
 	}
 	// an old enter link with the cookie: back to / without a new cookie
-	if w := f.auth(t, authReq{host: host, uri: "/_crucible/enter?t=stale", cookies: []string{c.Value}}); w.Code != http.StatusFound || len(w.Result().Cookies()) != 0 {
-		t.Errorf("stale enter with a cookie: %d %v", w.Code, w.Result().Cookies())
+	if w := f.auth(t, authReq{host: host, uri: "/_crucible/enter?t=stale", cookies: []string{c.Value}}); w.Code != http.StatusFound || len(w.Result().Cookies()) != 0 || w.Header().Get("Location") != home {
+		t.Errorf("stale enter with a cookie: %d %v %v", w.Code, w.Result().Cookies(), w.Header())
+	}
+	// the enter path however spelled is the enter path: never passed on to the app with its token
+	for _, uri := range []string{"/_crucible/enter/", "//_crucible/enter", "/_crucible/./enter"} {
+		w := f.auth(t, authReq{host: host, uri: uri + "?t=" + k.token(in.ID, "argocd", f.u.ID, now)})
+		if w.Code != http.StatusFound || w.Header().Get("Location") != home || len(w.Result().Cookies()) != 1 {
+			t.Errorf("enter as %q: %d %v", uri, w.Code, w.Header())
+		}
+	}
+	// the rest of /_crucible/ is Crucible's: 404, cookie or not, never the app's
+	for _, uri := range []string{"/_crucible/", "/_crucible", "/_crucible/other?t=x", "/_crucible/enter/x", "/_Crucible/enter/x", "/%5Fcrucible/other"} {
+		if w := f.auth(t, authReq{host: host, uri: uri, cookies: []string{c.Value}}); w.Code != http.StatusNotFound {
+			t.Errorf("%q with the cookie: %d", uri, w.Code)
+		}
 	}
 
 	unauthorized := func(name string, q authReq) {

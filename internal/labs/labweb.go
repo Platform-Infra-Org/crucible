@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -323,13 +324,26 @@ func (s *Service) LabWebAuth(w http.ResponseWriter, r *http.Request) {
 		_, err := s.owned(ctx, &auth.User{ID: user}, id)
 		return err == nil
 	}
-	uri, _ := url.ParseRequestURI(r.Header.Get("X-Forwarded-Uri"))
-	enter := uri != nil && uri.Path == labWebEnter
+	// /_crucible/ is Crucible's on every lab host: the enter link however spelled, and nothing else under it ever
+	// reaches the app (it would carry a token there).
+	uri, err := url.ParseRequestURI(r.Header.Get("X-Forwarded-Uri"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	p := strings.ToLower(path.Clean(uri.Path))
+	enter := p == labWebEnter
+	if !enter && (p == "/_crucible" || strings.HasPrefix(p, "/_crucible/")) {
+		http.NotFound(w, r)
+		return
+	}
+	// Absolute: Traefik resolves a relative Location against the auth URL, which is Crucible's in-cluster address.
+	home := h.Web.Address(id, name)
 	if enter {
 		if user, ok := k.checkToken(uri.Query().Get("t"), id, name, now); ok && maySee(user) {
 			http.SetCookie(w, &http.Cookie{Name: labWebCookie, Value: k.cookie(id, name, user, now), Path: "/",
 				MaxAge: int(webCookieTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: h.Web.Scheme == "https"})
-			http.Redirect(w, r, "/", http.StatusFound)
+			http.Redirect(w, r, home, http.StatusFound)
 			return
 		}
 	}
@@ -337,7 +351,7 @@ func (s *Service) LabWebAuth(w http.ResponseWriter, r *http.Request) {
 	for _, c := range r.CookiesNamed(labWebCookie) {
 		if user, ok := k.checkCookie(c.Value, id, name, now); ok && maySee(user) {
 			if enter { // an old enter link, already signed in
-				http.Redirect(w, r, "/", http.StatusFound)
+				http.Redirect(w, r, home, http.StatusFound)
 				return
 			}
 			w.WriteHeader(http.StatusOK)

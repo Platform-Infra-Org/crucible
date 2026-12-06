@@ -231,12 +231,26 @@ DNS and a wildcard certificate exist, which this spec leaves out).
   lab, tampered); auth handler outcomes (404/302/200/401, revoked access); Helm (`maxNamespaceLabs < 1` fails, Gateway
   rendered only with a domain, RBAC and admission); Terraform (HelmChartConfig written with lab web on).
 - **Kind** (`make cluster-check`, build tag `cluster`): Traefik chart 34.2.0 / image 3.3.6 with the Gateway provider and
-  metrics-server installed. A namespace-only lab provisions as Crucible's service account; the trainee (as the `lab`
-  service account) can deploy and exec in `lab-<id>` but is refused creating a NetworkPolicy, an Ingress, an
-  HTTPRoute, and reading another namespace; quota and baseline Pod Security hold; usage reads reserved, requested and
-  live. A lab with a web entry: through Traefik, no cookie → 401; the enter link → 302 and a cookie; then 200 with the
-  app's page; another lab's cookie → 401; after the lab ends → 404. Admission refuses an HTTPRoute for another lab's
-  hostname even as cluster-admin.
+  metrics-server installed; the chart's Gateway reaches `Programmed`; Crucible's Service is a selectorless Service whose
+  EndpointSlice points at the Crucible under test, so Traefik asks the production auth URL; the chart's host-less
+  Ingress is there too. `TestNamespaceLabOnKind`: a namespace-only lab with a web entry provisions as Crucible's
+  service account; the trainee (as the `lab` service account) can deploy and exec in `lab-<id>` but is refused creating
+  a NetworkPolicy, an Ingress, an HTTPRoute, a Middleware, an EndpointSlice, a namespace, a RoleBinding to a stronger
+  role, changing the quota or limits, and reading another namespace or nodes; quota, reserved priorities and baseline
+  Pod Security hold; every new admission policy refuses what it should (binding shapes, `crucible-lab-toolbox`:
+  `kubectl run lab`, an image patch and an ephemeral container, even as cluster-admin; `crucible-lab-external-ips`;
+  `crucible-lab-web` against cluster-admin; `crucible-lab-web-route` against Crucible itself for another lab's
+  hostname, a deeper name, no hostname or another parent; `crucible-lab-web-endpoints` against cluster-admin, while the
+  controllers still give the chart's Service its endpoints); usage reads reserved, requested and live. The route is
+  `Accepted` with `ResolvedRefs` (its Middleware found), and Traefik may not update or patch HTTPRoutes (it writes
+  only their status). Through Traefik: no cookie → 401; the enter link → 302 to the absolute address and a cookie;
+  then 200 with the app's page; another lab's cookie → 401; another host still reaches Crucible's Ingress while the
+  lab's host stays the lab's; after the lab ends → 404 at once, and once its namespace (and route) is gone the name
+  falls through to Crucible's host-less Ingress like any unknown name, never the lab's page. `TestHostedClusterLabOnKind` gives its vCluster lab a web
+  entry: the synced Service gets its endpoints from the controllers under the endpoints guard, the route resolves, the
+  syncer is never refused, a selectorless Service's hand-written endpoints never reach the host, and an ExternalName
+  Service made inside the vCluster is refused there with the host policy's message (the syncer creates the host copy
+  before the vCluster answers).
 - **Browser** (cluster project): a trainee runs a namespace lab on Crucible's cluster, sees *What this lab uses*, opens
   its web UI from the lab page and sees the app's page.
 

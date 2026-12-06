@@ -53,6 +53,17 @@ $compose up -d --build --wait
 
 echo "== end-to-end"
 api=$($compose ps -q api) # the container the e2e runs `crucible labs` in
+if [ "$project" = cluster ]; then # Traefik on kind asks this api about lab web, through Crucible's Service (cluster-check.sh)
+  ip=$(docker inspect -f '{{with index .NetworkSettings.Networks "kind"}}{{.IPAddress}}{{end}}' "$api")
+  kubectl --kubeconfig "$CRUCIBLE_E2E_KUBECONFIG" apply -f - >/dev/null <<EOF
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata: { name: crucible-api, namespace: crucible, labels: { kubernetes.io/service-name: crucible } }
+addressType: IPv4
+ports: [{ port: 8080, protocol: TCP }]
+endpoints: [{ addresses: ["$ip"], conditions: { ready: true } }]
+EOF
+fi
 (cd e2e && npm install --no-audit --no-fund && npx playwright install chromium \
   && CRUCIBLE_AGENT="$root/bin/crucible" CRUCIBLE_E2E_API="$api" npx playwright test --project="$project")
 

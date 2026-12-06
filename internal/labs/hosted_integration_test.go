@@ -15,7 +15,10 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
 	"crucible/internal/content"
@@ -53,13 +56,22 @@ func TestHostedClusterLabOnKind(t *testing.T) {
 	if len(probs) > 0 {
 		t.Fatal(probs)
 	}
-	h := &HostedClusterRunner{Kube: r, Toolbox: os.Getenv("CRUCIBLE_TEST_TOOLBOX")}
+	// With a web entry, so the namespace carries crucible.io/lab-web and the endpoints guard applies to the vCluster too.
+	web, err := ParseLabWeb("http://localhost:8080", "lab.localhost:18081", "http://crucible.crucible.svc.cluster.local/api/lab-web/auth", "crucible/crucible-labs", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lab := *tr.Module("03-cluster-heat").Lab
+	cl := *lab.Cluster
+	cl.Web = []content.LabWeb{{Name: "forge", Service: "forge", Port: 80}}
+	lab.Cluster = &cl
+	h := &HostedClusterRunner{Kube: r, Toolbox: os.Getenv("CRUCIBLE_TEST_TOOLBOX"), Web: web, Dynamic: dynamic.NewForConfigOrDie(cfg)}
 	inst := &Instance{ID: newLabID(), Runtime: "cluster"}
 	ns := labNamespace(inst.ID)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	t.Cleanup(func() { _ = h.Destroy(context.Background(), inst) })
-	if err := h.ProvisionLab(ctx, inst, tr.Module("03-cluster-heat").Lab); err != nil {
+	if err := h.ProvisionLab(ctx, inst, &lab); err != nil {
 		t.Fatalf("provision: %v", err)
 	}
 
@@ -276,6 +288,77 @@ EOF`)
 		}
 	})
 
+	t.Run("lab web in a vCluster: the synced Service gets its endpoints from the controllers, and its route resolves", func(t *testing.T) {
+		admDyn := dynamic.NewForConfigOrDie(adminCfg(t))
+		backend := vclusterService(inst.ID, "forge")
+		deadline := time.Now().Add(2 * time.Minute)
+		for {
+			eps, err := admin.DiscoveryV1().EndpointSlices(ns).List(ctx, metav1.ListOptions{LabelSelector: "kubernetes.io/service-name=" + backend})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rt, err := admDyn.Resource(httpRouteGVR).Namespace(ns).Get(ctx, "web-forge", metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			parents, _, _ := unstructured.NestedSlice(rt.Object, "status", "parents")
+			if len(eps.Items) > 0 && len(eps.Items[0].Endpoints) > 0 && len(parents) == 1 && condition(parents[0], "Accepted") && condition(parents[0], "ResolvedRefs") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: endpoint slices %+v, route status %v", backend, eps.Items, rt.Object["status"])
+			}
+			time.Sleep(3 * time.Second)
+		}
+		// The syncer never needed to write endpoints: nothing it did was refused by the endpoints guard.
+		logs, err := admin.CoreV1().Pods(ns).GetLogs(vclusterPod(t, ctx, admin, ns), &corev1.PodLogOptions{}).DoRaw(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(logs), "only Kubernetes' endpoint controllers") {
+			t.Fatalf("the vCluster's syncer was refused an endpoints write:\n%s", logs)
+		}
+		// A Service without a selector, its endpoints written by hand inside the vCluster: the syncer's copy of them is
+		// refused on the host, so nothing on Crucible's cluster points anywhere for it (docs/user/authors/cluster-labs.md).
+		run(t, true, `kubectl -n scratch apply -f - <<'EOF'
+apiVersion: v1
+kind: Service
+metadata: { name: manual }
+spec: { ports: [{ port: 80 }] }
+---
+apiVersion: v1
+kind: Endpoints
+metadata: { name: manual }
+subsets: [{ addresses: [{ ip: "10.96.0.10" }], ports: [{ port: 80 }] }]
+EOF`)
+		time.Sleep(20 * time.Second) // the syncer retries; a refused write stays refused
+		if _, err := admin.CoreV1().Services(ns).Get(ctx, "manual-x-scratch-x-vc", metav1.GetOptions{}); err != nil {
+			t.Fatalf("the selectorless Service has no host copy: %v", err)
+		}
+		eps, err := admin.DiscoveryV1().EndpointSlices(ns).List(ctx, metav1.ListOptions{LabelSelector: "kubernetes.io/service-name=manual-x-scratch-x-vc"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range eps.Items {
+			if len(e.Endpoints) > 0 {
+				t.Fatalf("a hand-written endpoint reached the host: %+v", e)
+			}
+		}
+	})
+
+	t.Run("an ExternalName Service in the vCluster is refused", func(t *testing.T) {
+		// The syncer makes a Service's host copy before the vCluster answers, so the trainee sees the host's refusal
+		// and the Service exists nowhere (as with a load balancer above).
+		const why = "a lab's Service may not be of type ExternalName"
+		if out := run(t, false, "kubectl -n scratch create service externalname away --external-name crucible.crucible.svc.cluster.local"); !strings.Contains(out, why) {
+			t.Fatalf("an ExternalName Service in the vCluster: %s", out)
+		}
+		run(t, false, "kubectl -n scratch get service away")
+		if _, err := admin.CoreV1().Services(ns).Get(ctx, "away-x-scratch-x-vc", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+			t.Fatalf("the ExternalName Service reached the host: %v", err)
+		}
+	})
+
 	t.Run("crucible's own rights", func(t *testing.T) {
 		rbac := r.Client.RbacV1()
 		binding := func(name, role, subject, subjectNS string) *rbacv1.RoleBinding {
@@ -293,9 +376,9 @@ EOF`)
 			return &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: name}}
 		}
 		_, err = r.Client.CoreV1().ServiceAccounts(ns).Create(ctx, sa("other"), dry)
-		refused(t, err, "may only create the service account vcluster-installer, in a lab-<id> namespace")
+		refused(t, err, "may only create the service accounts vcluster-installer and lab, in a lab-<id> namespace")
 		_, err = r.Client.CoreV1().ServiceAccounts("crucible-estimates").Create(ctx, sa(installerName), dry)
-		refused(t, err, "may only create the service account vcluster-installer, in a lab-<id> namespace")
+		refused(t, err, "may only create the service accounts vcluster-installer and lab, in a lab-<id> namespace")
 	})
 
 	t.Run("destroy leaves nothing", func(t *testing.T) {
@@ -314,4 +397,23 @@ EOF`)
 			time.Sleep(5 * time.Second)
 		}
 	})
+}
+
+func adminCfg(t *testing.T) *rest.Config {
+	t.Helper()
+	cfg, err := clientcmd.BuildConfigFromFlags("", os.Getenv("CRUCIBLE_TEST_ADMIN_KUBECONFIG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+// vclusterPod is the name of the vCluster's own pod in ns (its syncer).
+func vclusterPod(t *testing.T, ctx context.Context, admin *kubernetes.Clientset, ns string) string {
+	t.Helper()
+	pods, err := admin.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "app=vcluster"})
+	if err != nil || len(pods.Items) == 0 {
+		t.Fatalf("no vCluster pod in %s: %v", ns, err)
+	}
+	return pods.Items[0].Name
 }

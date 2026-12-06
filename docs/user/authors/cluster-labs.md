@@ -122,7 +122,7 @@ toolbox and checks run on Crucible's side, and ending the lab deletes the virtua
   no endpoints on Crucible's cluster, so nothing reaches it, the web entry's own Service included.
 - **No `ExternalName` Services on Crucible's cluster** (as a web entry's backend one would let the proxy reach any
   address). In a namespace lab a chart that makes one fails with *a lab's Service may not be of type ExternalName*;
-  in a vCluster lab it exists inside the vCluster but never reaches Crucible's cluster, so nothing behind it works.
+  in a vCluster lab the vCluster refuses it with the same message, so it exists in neither.
   Labs on the trainee's own cluster may use them.
 - **A few at a time.** Only a set number of labs (3 unless the install changes it) run on Crucible's cluster at once.
   Past that, a start is refused with *Crucible's cluster is full right now (3 labs running). Try again later, or pick

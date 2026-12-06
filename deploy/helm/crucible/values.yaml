@@ -47,6 +47,9 @@ hostedClusterLabs:
   systemReserve:           # kept out of the room for labs: k3s's own pods
     cpu: 500m
     memory: 1Gi
+labWeb:                    # hosted labs' web UIs (lab.yaml cluster.web), each at <name>-<id>.<domain> through Traefik's Gateway provider (docs/deploy-architecture.html)
+  domain: ""               # their parent domain, e.g. lab.localhost (an --access ssm install) or lab.localhost:18081; empty: off. Needs hostedClusterLabs.enabled
+  proxyNamespace: kube-system   # where Traefik's pods run: the lab-web NetworkPolicy lets them reach the lab's pods
 awsLabs:
   enabled: false            # runtime: aws labs; needs clusterLabs.enabled and the deploy/aws/labs stack (docs/runbooks/aws.md)
   dryRun: false             # CRUCIBLE_AWS_LABS=dryrun: no AWS, a fake lab account, role ARNs not needed. Development only

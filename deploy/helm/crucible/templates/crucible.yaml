@@ -108,6 +108,13 @@ spec:
             - { name: CRUCIBLE_HOSTED_CLUSTER_MAX_LAB, value: {{ include "crucible.sizes" .Values.hostedClusterLabs.maxLab | quote }} }
             - { name: CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE, value: {{ include "crucible.sizes" .Values.hostedClusterLabs.systemReserve | quote }} }
             - { name: CRUCIBLE_NAMESPACE, value: {{ .Release.Namespace | quote }} }   # Crucible's own pods: kept out of the room for labs
+            {{- if include "crucible.labWebHost" . }}
+            # Lab web: Traefik asks the API (the Service, port 80) about every request to a lab's UI; routes attach to labweb.yaml's Gateway.
+            - { name: CRUCIBLE_LAB_WEB_DOMAIN, value: {{ .Values.labWeb.domain | quote }} }
+            - { name: CRUCIBLE_LAB_WEB_AUTH_URL, value: {{ printf "http://crucible.%s.svc.cluster.local/api/lab-web/auth" .Release.Namespace | quote }} }
+            - { name: CRUCIBLE_LAB_WEB_GATEWAY, value: {{ printf "%s/crucible-labs" .Release.Namespace | quote }} }
+            - { name: CRUCIBLE_LAB_WEB_PROXY_NAMESPACE, value: {{ .Values.labWeb.proxyNamespace | quote }} }
+            {{- end }}
             {{- end }}
             {{- if .Values.awsLabs.enabled }}
             {{- if not .Values.clusterLabs.enabled }}{{ fail "awsLabs.enabled needs clusterLabs.enabled: the workspace and terraform pods run in the cluster" }}{{ end }}

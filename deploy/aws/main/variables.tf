@@ -234,6 +234,26 @@ variable "hosted_cluster_labs" {
   description = "Cluster labs on Crucible's own cluster: a vCluster per lab on the node, for trainees without a laptop agent. Needs the toolbox image (the release's, or toolbox_image) and the node's firewall to allow the hosts in docs/runbooks/aws.md."
 }
 
+variable "lab_web" {
+  type        = bool
+  default     = null
+  description = "Hosted labs' web UIs (lab.yaml cluster.web), each at <name>-<id>.<lab_web_domain> through Traefik's Gateway provider. Empty: on with access = ssm (the one tunnel carries them), off with public, which has no wildcard DNS or certificate for them. Takes hosted_cluster_labs to show anything. The node's Traefik setting is written at first boot: a node built without it needs a rebuild."
+  validation {
+    condition     = var.lab_web != true || var.access == "ssm"
+    error_message = "lab_web needs access = ssm: a public install has no wildcard DNS or certificate for lab hostnames"
+  }
+}
+
+variable "lab_web_domain" {
+  type        = string
+  default     = "lab.localhost"
+  description = "The parent domain of lab web UIs. Browsers send *.localhost to the loopback address, so through `crucible aws connect` a UI is http://<name>-<id>.lab.localhost:<port>/."
+  validation {
+    condition     = can(regex("^[a-z0-9]([-.a-z0-9]*[a-z0-9])?(:[0-9]+)?$", var.lab_web_domain))
+    error_message = "lab_web_domain is a lower-case domain name, optionally with :port, such as lab.localhost"
+  }
+}
+
 variable "hosted_cluster_max_labs" {
   type        = number
   default     = 3

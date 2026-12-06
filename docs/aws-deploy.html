@@ -490,6 +490,8 @@ schedule_timezone = "Europe/Bucharest"
         <tr><th scope="row"><code>hosted_cluster_max_namespace_labs</code></th><td><code>8</code></td><td class="req">no</td><td>The same cap for hosted labs with <code>isolation: namespace</code>, counted apart from the vCluster ones. A positive whole number; it reaches <code>hostedClusterLabs.maxNamespaceLabs</code>.</td></tr>
         <tr><th scope="row"><code>hosted_cluster_max_labs</code></th><td><code>3</code></td><td class="req">no</td><td>At most this many hosted cluster labs run at once; the next trainee is told Crucible's cluster is full and may pick their own. A positive whole number. It reaches the node's Helm values (<code>hostedClusterLabs.maxLabs</code>), so a change needs only <code>up</code>. How to size it: <a href="#hosted">Hosted cluster labs</a>.</td></tr>
         <tr><th scope="row"><code>hosted_cluster_max_lab</code></th><td><code>{ cpu = "4", memory = "8Gi", cpu_limit = "16", memory_limit = "16Gi", pods = "100", storage = "50Gi" }</code></td><td class="req">no</td><td>The most one hosted cluster lab may ask for (an author sizes a lab in <code>lab.yaml</code>). A lab over any value is refused, naming the value; keys left out keep the default. Kubernetes quantities (pods a whole number), and only these keys: <code>plan</code> refuses anything else. It reaches the node's Helm values (<code>hostedClusterLabs.maxLab</code>), so a change needs only <code>up</code>. A value <code>crucible serve</code> can't read stops it with a message naming <code>CRUCIBLE_HOSTED_CLUSTER_MAX_LAB</code>.</td></tr>
+        <tr><th scope="row"><code>lab_web</code></th><td>on with <code>ssm</code></td><td class="req">no</td><td>Hosted labs' web UIs (an author's <code>cluster.web</code>, such as Argo CD), each opened from the lab page at <code>http://&lt;name&gt;-&lt;id&gt;.lab.localhost:18080/</code> through the same tunnel. Left out: on with <code>access = ssm</code>, off with <code>public</code>; <code>plan</code> refuses <code>true</code> with <code>public</code>, which has no wildcard DNS or certificate for those names. It reaches <code>labWeb.domain</code>, and it also turns on Traefik's Gateway provider at first boot, so a node built without it needs a rebuild: see <a href="#lab-web">Lab web UIs</a>. Shows nothing without <code>hosted_cluster_labs</code>.</td></tr>
+        <tr><th scope="row"><code>lab_web_domain</code></th><td><code>lab.localhost</code></td><td class="req">no</td><td>The parent domain of lab web UIs. Browsers send any <code>*.localhost</code> name to the loopback address, so the default needs no DNS. A lower-case domain, optionally with <code>:port</code>.</td></tr>
         <tr><th scope="row"><code>smtp_addr</code>, <code>smtp_from</code>, <code>smtp_username</code>, <code>smtp_password</code></th><td><code>""</code></td><td class="req">for email</td><td>The SMTP server (<code>host:port</code>), the sender (an address or <code>Name &lt;address&gt;</code>), and the login. The password is stored as the SecureString <code>/crucible/smtp_password</code>, the rest in <code>/crucible/env</code>. Without <code>smtp_addr</code> Crucible sends no email. See <a href="#email">Email</a>.</td></tr>
         <tr><th scope="row"><code>route53_zone_id</code></th><td><code>""</code></td><td class="req">no</td><td>A Route 53 hosted zone that holds <code>domain</code>. When set, Terraform creates the A record (TTL 300) and keeps it on the Elastic IP, even after a rebuild. Empty: you create the record yourself.</td></tr>
         <tr><th scope="row"><code>instance_type</code></th><td><code>t3a.xlarge</code></td><td class="req">no</td><td>The node's size (4 vCPU, 16 GiB). AWS lab workspaces run on it. The example suggests <code>t3a.large</code> as cheaper. It must be x86_64: the image is Ubuntu amd64 and sysbox is amd64-only.</td></tr>
@@ -566,7 +568,8 @@ schedule_timezone = "Europe/Bucharest"
     <ol class="steps">
       <li><h3>Prepares the machine</h3><p>Sets the time zone to <code>schedule_timezone</code>, installs <code>unzip</code> and <code>curl</code>, then AWS CLI v2.</p></li>
       <li><h3>Configures Traefik</h3><p>Writes a k3s manifest so Traefik, which comes with k3s, gets a Let's Encrypt certificate by HTTP-01 on port 80 and
-        redirects HTTP to HTTPS.</p></li>
+        redirects HTTP to HTTPS. With <code>access = ssm</code> and <code>lab_web</code> on, the manifest instead turns on Traefik's Gateway API
+        provider (and leaves out the chart's default Gateway), so labs' web UIs can be routed (<a href="#lab-web">Lab web UIs</a>).</p></li>
       <li><h3>Installs sysbox</h3><p>Downloads the pinned Sysbox CE package, checks its sha256, installs it, registers the <code>sysbox-runc</code>
         runtime with k3s's containerd and adds the <code>sysbox-runc</code> RuntimeClass. If this fails it prints
         <code>WARNING: sysbox install failed; AWS labs stay unavailable</code> and carries on: Crucible still comes up.</p></li>
@@ -911,6 +914,45 @@ hosted_cluster_labs = true</code></pre></div>
       <p>Check it: <code>sudo k3s kubectl auth can-i list nodes --as=system:serviceaccount:crucible:crucible</code> and the same for
         <code>list resourcequotas -A</code> and <code>list pods -n crucible</code> answer <code>yes</code>; <code>list pods -A</code> answers
         <code>no</code>.</p></div>
+    <h3 id="lab-web">Lab web UIs</h3>
+    <p>A lab's author may list web UIs the lab's charts serve (<code>cluster.web</code>, such as Argo CD's). For a lab on Crucible's cluster,
+      the lab page then shows <b>Open Argo CD</b>, which opens <code>http://argocd-&lt;id&gt;.lab.localhost:18080/</code> in a new tab, through the
+      same <code>crucible aws connect</code> tunnel (<a href="ssm-access.html#lab-web">how</a>). Traefik asks Crucible about every request, so
+      only people who may see the lab get in, and ending the lab closes the UI. What it is made of:
+      <a href="deploy-architecture.html#lab-web">lab web</a>.</p>
+    <ol class="steps">
+      <li><h3>Turn it on <span class="lane">your computer</span></h3>
+        <p>Nothing to do on an <code>--access ssm</code> install with <code>hosted_cluster_labs = true</code>: <code>lab_web</code> is on by default
+          and <code>crucible aws up</code> passes <code>labWeb.domain = lab.localhost</code> to the chart. <code>lab_web = false</code> turns it off.</p></li>
+      <li><h3>Check Traefik <span class="lane k8s">node, over SSM</span></h3>
+        <div class="cmd"><pre><code>sudo k3s kubectl -n kube-system get helmchartconfig traefik -o jsonpath='{.spec.valuesContent}'
+sudo k3s kubectl get gatewayclass traefik</code></pre></div>
+        <p>The first shows <code>kubernetesGateway: enabled: true</code> and <code>gateway: enabled: false</code>; the second shows
+          <code>ACCEPTED True</code>.</p></li>
+      <li><h3>Check the Gateway <span class="lane k8s">node, over SSM</span></h3>
+        <div class="cmd"><pre><code>sudo k3s kubectl -n crucible get gateway crucible-labs</code></pre></div>
+        <p>Class <code>traefik</code>, <code>PROGRAMMED True</code>. Start a lab with a web UI on Crucible's cluster, then
+          <code>sudo k3s kubectl -n lab-&lt;id&gt; get httproute,middleware</code> lists <code>web-&lt;name&gt;</code> and <code>lab-web-auth</code>.
+          Opening the UI's address without going through the lab page answers <span class="out">Open this from your lab's page in Crucible.</span></p></li>
+    </ol>
+    <div class="note warn"><p><strong>A node built before lab web.</strong>The Traefik setting is written at first boot only. On an older
+      node <code>get helmchartconfig traefik</code> finds nothing and the Gateway stays unprogrammed. Rebuild the node (<code>crucible aws teardown --yes</code>,
+      then <code>crucible aws up</code>; the snapshot restores the data), or add the setting by hand on the node:</p>
+      <div class="cmd"><pre><code>sudo tee /var/lib/rancher/k3s/server/manifests/traefik-config.yaml &lt;&lt;'YAML'
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    providers:
+      kubernetesGateway:
+        enabled: true
+    gateway:
+      enabled: false
+YAML</code></pre></div>
+      <p>k3s picks it up within a minute and redeploys Traefik.</p></div>
   </section>
 
   <!-- ───────────── 9. everyday ───────────── -->

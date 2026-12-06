@@ -58,6 +58,25 @@ spec:
             permanent: true
 YAML
 %{ endif ~}
+%{ if lab_web ~}
+# Lab web: Traefik's Gateway provider serves Crucible's Gateway crucible-labs (its chart, labWeb.domain); the chart's
+# GatewayClass traefik comes with it, its default Gateway doesn't. k3s keeps one HelmChartConfig per chart, which is
+# why lab_web needs access = ssm (public writes the one above).
+cat > /var/lib/rancher/k3s/server/manifests/traefik-config.yaml <<'YAML'
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    providers:
+      kubernetesGateway:
+        enabled: true
+    gateway:
+      enabled: false
+YAML
+%{ endif ~}
 
 # Sysbox: AWS lab workspace pods run dockerd in a sysbox pod, never a privileged pod (spec §8.2, §14).
 # k3s reads config-v3.toml.tmpl (containerd 2.x) at start; the base template keeps every k3s default.

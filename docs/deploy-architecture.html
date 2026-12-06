@@ -1280,6 +1280,44 @@ body { margin: 0; }
             request; the request card shows its size, the ceiling and the node's room as meters.</li>
         </ul></div>
     </div>
+    <h3 class="sub" id="lab-web">Lab web UIs</h3>
+    <p>A hosted lab may list web UIs its charts serve (<code>cluster.web</code>). Each opens on its own origin,
+      <code>&lt;name&gt;-&lt;id&gt;.&lt;domain&gt;</code>, through Traefik's Gateway API provider, and Traefik asks Crucible about every request
+      (forwardAuth). On by default with <code>access = ssm</code> (<code>lab_web</code>, domain <code>lab.localhost</code>, so the
+      one tunnel carries it); off on a public install, which would need wildcard DNS and a wildcard certificate. The chart's
+      <code>labWeb.domain</code> turns it on, and only together with <code>hostedClusterLabs.enabled</code>.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Object</th><th scope="col">Who makes it</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">HelmChartConfig <code>traefik</code> in <code>kube-system</code></th><td>the node's first boot</td><td>Turns on Traefik's Gateway provider (<code>providers.kubernetesGateway.enabled: true</code>), which brings the GatewayClass <code>traefik</code>, and leaves out the chart's default Gateway (<code>gateway.enabled: false</code>). k3s ships the Gateway API v1.2.1 CRDs with Traefik 3.3.6.</td></tr>
+          <tr><th scope="row">Gateway <code>crucible-labs</code> in <code>crucible</code></th><td>Crucible's chart</td><td>One listener <code>labs</code>: HTTP on port 8000 (Traefik's <code>web</code> entrypoint inside its pod, port 80 on the node), hostname <code>*.&lt;domain&gt;</code>. Routes attach only from namespaces labelled <code>crucible.io/lab-web: "true"</code>.</td></tr>
+          <tr><th scope="row">Label <code>crucible.io/lab-web</code> on <code>lab-&lt;id&gt;</code></th><td>Crucible, when it makes the namespace</td><td>Only for a lab with web entries.</td></tr>
+          <tr><th scope="row">Middleware <code>lab-web-auth</code></th><td>Crucible, after the lab's charts install</td><td>Traefik's forwardAuth to <code>http://crucible.crucible.svc.cluster.local/api/lab-web/auth</code>: the answer (401, 404, a 302 that sets the UI's own cookie, or 200) decides each request.</td></tr>
+          <tr><th scope="row">HTTPRoute <code>web-&lt;name&gt;</code>, one per entry</th><td>Crucible</td><td>Attaches to <code>crucible/crucible-labs</code>, claims <code>&lt;name&gt;-&lt;id&gt;.&lt;domain&gt;</code>, runs <code>lab-web-auth</code>, then sends to the lab's Service (in a vCluster lab, the one vCluster syncs out, <code>&lt;service&gt;-x-lab-&lt;id&gt;-x-vc</code>).</td></tr>
+          <tr><th scope="row">NetworkPolicy <code>lab-web</code></th><td>Crucible</td><td>Lets Traefik's pods (<code>app.kubernetes.io/name: traefik</code> in <code>labWeb.proxyNamespace</code>, default <code>kube-system</code>) reach the lab's pods, past <code>lab-default-deny</code>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>All but the first two go with the lab's namespace. The API's settings: <code>CRUCIBLE_LAB_WEB_DOMAIN</code> (from
+      <code>labWeb.domain</code>), <code>CRUCIBLE_LAB_WEB_AUTH_URL</code> and <code>CRUCIBLE_LAB_WEB_GATEWAY</code> (derived from the release
+      namespace), and <code>CRUCIBLE_LAB_WEB_PROXY_NAMESPACE</code> (<code>labWeb.proxyNamespace</code>).</p>
+    <div class="cols">
+      <div><h3>Rights</h3><p><code>crucible-labs</code> adds create, get and delete on <code>httproutes</code> and
+        <code>middlewares.traefik.io</code>; <code>crucible-labs-only</code> confines both to <code>lab-*</code> namespaces. A namespace lab's
+        <code>lab</code> holds nothing in either group, and only reads endpoints and endpoint slices.</p></div>
+      <div><h3>Three admission policies</h3><ul>
+        <li><code>crucible-lab-web</code>: in a <code>lab-*</code> namespace, only Crucible creates or changes an HTTPRoute, a Traefik Middleware
+          or an Ingress. Everyone else is refused, cluster admins included.</li>
+        <li><code>crucible-lab-web-route</code>: an HTTPRoute in <code>lab-&lt;id&gt;</code> must name at least one hostname, each
+          <code>&lt;name&gt;-&lt;id&gt;.&lt;domain&gt;</code> for that same id, and attach only to <code>crucible/crucible-labs</code>. This
+          binds Crucible too, so even a mistake in its code can't route one lab's name to another.</li>
+        <li><code>crucible-lab-web-endpoints</code>: in a namespace labelled <code>crucible.io/lab-web</code>, only Kubernetes' endpoint,
+          EndpointSlice and EndpointSlice-mirroring controllers write Endpoints and EndpointSlices. A hand-written one behind a Service with
+          no selector would point a lab's route at another lab or at Crucible (CVE-2021-25740). It also refuses a vCluster's syncer, so in a
+          vCluster lab with web entries a Service with no selector gets no endpoints on the host.</li>
+      </ul></div>
+    </div>
   </section>
 
   <section id="awslab" aria-labelledby="awslab-h">

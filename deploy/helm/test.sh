@@ -314,6 +314,76 @@ grep -q 'hostedClusterLabs.enabled needs' <<<"$err" || { echo "hosted without to
 if helm template t "$chart" $hosted --set clusterLabs.enabled=false >/dev/null 2>&1; then echo "hosted cluster labs need clusterLabs.enabled"; exit 1; fi
 helm template t "$chart" $base --set hostedClusterLabs.enabled=true --set clusterLabs.enabled=true --set toolboxImage=x --show-only templates/rbac.yaml >/dev/null ||
   { echo "the cluster-check render of hosted cluster labs must work"; exit 1; }
+# Lab web (spec 2026-12-06 §2.3): hosted labs' web UIs behind Traefik's Gateway provider. Only with labWeb.domain and
+# hosted cluster labs; then the Gateway, the API's four settings, route and middleware rights, and three guards.
+lw='CRUCIBLE_LAB_WEB_|kind: Gateway$|httproutes|middlewares|crucible-lab-web|crucible.io/lab-web'
+if grep -qE "$lw" <<<"$out$hout"; then echo "lab web must be opt-in (labWeb.domain)"; exit 1; fi
+if grep -qE "$lw" <<<"$(helm template t "$chart" $base --set labWeb.domain=lab.localhost)"; then echo "lab web needs hosted cluster labs"; exit 1; fi
+web="$hosted --set labWeb.domain=lab.localhost:18081"
+wout=$(helm template t "$chart" $web)
+for want in 'name: CRUCIBLE_LAB_WEB_DOMAIN, value: "lab.localhost:18081"' \
+  'name: CRUCIBLE_LAB_WEB_AUTH_URL, value: "http://crucible.default.svc.cluster.local/api/lab-web/auth"' \
+  'name: CRUCIBLE_LAB_WEB_GATEWAY, value: "default/crucible-labs"' 'name: CRUCIBLE_LAB_WEB_PROXY_NAMESPACE, value: "kube-system"'; do
+  grep -q -- "$want" <<<"$wout" || { echo "lab web: missing $want"; exit 1; }
+done
+grep -q 'name: CRUCIBLE_LAB_WEB_PROXY_NAMESPACE, value: "traefik"' <<<"$(helm template t "$chart" $web --set labWeb.proxyNamespace=traefik)" ||
+  { echo "labWeb.proxyNamespace must reach the API"; exit 1; }
+gw=$(helm template t "$chart" $web --show-only templates/labweb.yaml)
+for want in 'kind: Gateway$' 'name: crucible-labs' 'gatewayClassName: traefik' '- name: labs$' 'protocol: HTTP$' 'port: 8000$' \
+  'hostname: "\*.lab.localhost"$' 'kind: HTTPRoute' 'from: Selector' 'matchLabels: { crucible.io/lab-web: "true" }'; do
+  grep -q -- "$want" <<<"$gw" || { echo "lab web Gateway: missing $want"; exit 1; }
+done
+for bad in 'lab.localhost/x' "lab'localhost" 'lab.localhost:'; do
+  if helm template t "$chart" $hosted --set labWeb.domain="$bad" >/dev/null 2>&1; then echo "labWeb.domain $bad must fail"; exit 1; fi
+done
+hrbac=$(helm template t "$chart" $web --show-only templates/rbac.yaml)   # named reads hrbac
+cl=$(named ClusterRole crucible-labs)
+for r in 'gateway.networking.k8s.io\]$' 'traefik.io\]$'; do
+  grep -A2 "apiGroups: \[$r" <<<"$cl" | grep -q 'verbs: \[create, get, delete\]' || { echo "crucible-labs: create, get, delete in $r"; exit 1; }
+done
+grep -A1 'apiGroups: \[gateway.networking.k8s.io\]' <<<"$cl" | grep -q 'resources: \[httproutes\]$' || { echo "crucible-labs: httproutes only"; exit 1; }
+grep -A1 'apiGroups: \[traefik.io\]' <<<"$cl" | grep -q 'resources: \[middlewares\]$' || { echo "crucible-labs: middlewares only"; exit 1; }
+only=$(named ValidatingAdmissionPolicy crucible-labs-only)
+for want in 'apiGroups: \[gateway.networking.k8s.io\], apiVersions: \[v1\], operations: \[CREATE, DELETE\], resources: \[httproutes\]' \
+  'apiGroups: \[traefik.io\], apiVersions: \[v1alpha1\], operations: \[CREATE, DELETE\], resources: \[middlewares\]' \
+  "!(request.resource.resource in \['httproutes', 'middlewares'\]) || request.namespace.startsWith('lab-')"; do
+  grep -q -- "$want" <<<"$only" || { echo "crucible-labs-only: missing $want"; exit 1; }
+done
+p=$(named ValidatingAdmissionPolicy crucible-lab-web | grep -v '^ *#')
+for want in 'failurePolicy: Fail' \
+  'apiGroups: \[gateway.networking.k8s.io\], apiVersions: \[v1\], operations: \[CREATE, UPDATE\], resources: \[httproutes\]' \
+  'apiGroups: \[traefik.io\], apiVersions: \[v1alpha1\], operations: \[CREATE, UPDATE\], resources: \[middlewares\]' \
+  'apiGroups: \[networking.k8s.io\], apiVersions: \[v1\], operations: \[CREATE, UPDATE\], resources: \[ingresses\]' \
+  "expression: \"request.namespace.startsWith('lab-')\"" "expression: \"request.userInfo.username == 'system:serviceaccount:default:crucible'\""; do
+  grep -q -- "$want" <<<"$p" || { echo "crucible-lab-web: missing $want"; exit 1; }
+done
+grep -qE 'DELETE|/status' <<<"$p" && { echo "crucible-lab-web: never deletes (the namespace's own deletion) nor status"; exit 1; }
+grep -q 'crucible-api-only' <<<"$p" && { echo "crucible-lab-web applies to everyone, not only Crucible"; exit 1; }
+p=$(named ValidatingAdmissionPolicy crucible-lab-web-route | grep -v '^ *#')
+for want in 'failurePolicy: Fail' 'operations: \[CREATE, UPDATE\], resources: \[httproutes\] }' "expression: \"request.namespace.startsWith('lab-')\"" \
+  "expression: \"'-' + request.namespace.substring(4) + '.lab.localhost'\"" \
+  'has(object.spec.hostnames) && size(object.spec.hostnames) > 0 &&' \
+  "object.spec.hostnames.all(h, h.endsWith(variables.suffix) && size(h) > size(variables.suffix) &&" \
+  "!h.substring(0, size(h) - size(variables.suffix)).contains('.'))" \
+  "!has(object.spec.parentRefs) || object.spec.parentRefs.all(p," \
+  "p.name == 'crucible-labs' && has(p.namespace) && p.namespace == 'default' &&" \
+  "(!has(p.group) || p.group == 'gateway.networking.k8s.io') && (!has(p.kind) || p.kind == 'Gateway'))"; do
+  grep -q -- "$want" <<<"$p" || { echo "crucible-lab-web-route: missing $want"; exit 1; }
+done
+[ "$(grep -c 'resources:' <<<"$p")" = 1 ] || { echo "crucible-lab-web-route matches HTTPRoutes only"; exit 1; }
+grep -q 'crucible-api-only' <<<"$p" && { echo "crucible-lab-web-route applies to everyone, Crucible and cluster admins included"; exit 1; }
+p=$(named ValidatingAdmissionPolicy crucible-lab-web-endpoints | grep -v '^ *#')
+for want in 'failurePolicy: Fail' 'namespaceSelector: { matchLabels: { crucible.io/lab-web: "true" } }' \
+  'apiGroups: \[""\], apiVersions: \[v1\], operations: \[CREATE, UPDATE\], resources: \[endpoints\]' \
+  'apiGroups: \[discovery.k8s.io\], apiVersions: \[v1\], operations: \[CREATE, UPDATE\], resources: \[endpointslices\]' \
+  "'system:serviceaccount:kube-system:endpoint-controller'" "'system:serviceaccount:kube-system:endpointslice-controller'" \
+  "'system:serviceaccount:kube-system:endpointslicemirroring-controller'" "'system:kube-controller-manager'"; do
+  grep -q -- "$want" <<<"$p" || { echo "crucible-lab-web-endpoints: missing $want"; exit 1; }
+done
+grep -q 'DELETE' <<<"$p" && { echo "crucible-lab-web-endpoints: never deletes (the namespace's own deletion)"; exit 1; }
+for b in crucible-lab-web crucible-lab-web-route crucible-lab-web-endpoints; do
+  named ValidatingAdmissionPolicyBinding "$b" | grep -A1 "policyName: $b$" | grep -q 'validationActions: \[Deny\]' || { echo "missing: the binding of $b"; exit 1; }
+done
 echo "helm chart OK"
 # Images: a digest wins over the tag; the pull secret lands on every pod that runs the server image.
 dg=sha256:$(printf 'a%.0s' $(seq 64))

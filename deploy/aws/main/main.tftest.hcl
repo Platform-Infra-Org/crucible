@@ -709,3 +709,86 @@ run "labs_sleep_cron_is_a_kubernetes_cron" {
   variables { labs_sleep_cron = "cron(0 19 ? * MON-FRI *)" }
   expect_failures = [var.labs_sleep_cron]
 }
+
+run "lab_web_off_for_a_public_install" {
+  command = plan
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).labWeb == { domain = "" }
+    error_message = "access = public: lab web is off (no wildcard DNS or certificate for lab hostnames)"
+  }
+  assert {
+    condition     = !strcontains(aws_instance.node.user_data, "kubernetesGateway")
+    error_message = "access = public: Traefik's Gateway provider stays off"
+  }
+}
+
+run "lab_web_on_by_default_with_ssm" {
+  command = plan
+  variables {
+    access     = "ssm"
+    public_url = "http://localhost:18080"
+    subnet_id  = "subnet-0fa66f46aa023ab6e"
+    domain     = ""
+    acme_email = ""
+  }
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).labWeb == { domain = "lab.localhost" }
+    error_message = "access = ssm: lab web on, its UIs under *.lab.localhost through the same tunnel"
+  }
+  assert {
+    condition     = strcontains(aws_instance.node.user_data, "kind: HelmChartConfig") && strcontains(aws_instance.node.user_data, "kubernetesGateway:\n        enabled: true") && strcontains(aws_instance.node.user_data, "gateway:\n      enabled: false")
+    error_message = "lab web: the node turns on Traefik's Gateway provider, without the chart's default Gateway"
+  }
+}
+
+run "lab_web_can_be_turned_off_with_ssm" {
+  command = plan
+  variables {
+    access     = "ssm"
+    public_url = "http://localhost:18080"
+    subnet_id  = "subnet-0fa66f46aa023ab6e"
+    domain     = ""
+    acme_email = ""
+    lab_web    = false
+  }
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).labWeb == { domain = "" } && !strcontains(aws_instance.node.user_data, "HelmChartConfig")
+    error_message = "lab_web = false: no domain, no Traefik config"
+  }
+}
+
+run "lab_web_domain_reaches_helm" {
+  command = plan
+  variables {
+    access         = "ssm"
+    public_url     = "http://localhost:18080"
+    subnet_id      = "subnet-0fa66f46aa023ab6e"
+    domain         = ""
+    acme_email     = ""
+    lab_web_domain = "labs.localhost"
+  }
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).labWeb.domain == "labs.localhost"
+    error_message = "lab_web_domain must reach the chart's labWeb.domain"
+  }
+}
+
+run "lab_web_needs_ssm_access" {
+  command = plan
+  variables {
+    lab_web = true
+  }
+  expect_failures = [var.lab_web]
+}
+
+run "lab_web_domain_is_a_domain" {
+  command = plan
+  variables {
+    lab_web_domain = "lab.localhost/x"
+  }
+  expect_failures = [var.lab_web_domain]
+}

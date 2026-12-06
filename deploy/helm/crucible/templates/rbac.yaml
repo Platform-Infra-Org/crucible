@@ -54,6 +54,9 @@ rules:
   - apiGroups: [""]
     resources: [nodes, resourcequotas]
     verbs: [list]                 # hosted cluster labs: the room on the cluster (capacity.go); neither holds secrets
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get, list]            # hosted cluster labs: what a lab's pods use now (usage.go); numbers only
   {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

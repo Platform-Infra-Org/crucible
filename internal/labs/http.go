@@ -113,6 +113,10 @@ func (s *Service) Routes(r chi.Router) {
 		v, err := s.Mine(r.Context(), user(r))
 		reply(w, v, err)
 	})
+	r.Get("/api/labs/hosted", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.HostedLabs(r.Context(), user(r))
+		reply(w, v, err)
+	})
 	r.Get("/api/labs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Get(r.Context(), user(r), p(r, "id"))
 		reply(w, v, err)

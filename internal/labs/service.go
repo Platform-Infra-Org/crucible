@@ -75,6 +75,8 @@ type Service struct {
 	sweepMu  sync.Mutex // one sweep at a time in this process
 	inflight sync.Map   // lab ids with a slow (aws) destroy running in this process
 
+	usageCache sync.Map // lab id -> usageEntry (usage.go)
+
 	touchMu sync.Mutex
 	touched map[string]time.Time
 
@@ -156,7 +158,8 @@ type View struct {
 	SleptAs          string             `json:"slept_as,omitempty"` // asleep, and after a wake: hibernated | stopped
 	SleptAt          *time.Time         `json:"slept_at,omitempty"`
 	WokeAt           *time.Time         `json:"woke_at,omitempty"`
-	Log              []string           `json:"log,omitempty"` // provisioning only: the lab's latest events (spec §8.3)
+	Log              []string           `json:"log,omitempty"`   // provisioning only: the lab's latest events (spec §8.3)
+	Usage            *UsageView         `json:"usage,omitempty"` // a ready hosted lab: what it reserves, has claimed and uses
 }
 
 type TaskDetail struct {
@@ -482,6 +485,7 @@ func (s *Service) view(ctx context.Context, inst *Instance) (*View, error) {
 		v.ExtensionPending = inst.ExtUntil != nil
 		v.CanExtend = !inst.Extended && inst.MaxExtension > 0 && inst.LimitReason != "schedule" && inst.LimitReason != "budget"
 	}
+	v.Usage = s.usage(ctx, inst)
 	if inst.Runtime == "cluster" && inst.State == Ready {
 		v.Health = s.health(ctx, inst.ID)
 	}

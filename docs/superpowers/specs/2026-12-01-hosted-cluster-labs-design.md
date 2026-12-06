@@ -152,7 +152,8 @@ version is an `ARG` with a Renovate comment.
 ## 7. Example: Argo CD lab
 
 `examples/forge-argo`: a training with one module, *GitOps with Argo CD*: a reading, and a cluster lab whose chart
-depends on `argo-cd` (pinned) with dex, notifications and the ApplicationSet controller off. Tasks: Argo CD is up
+depends on `argo-cd` (pinned) with dex and notifications off, and the ApplicationSet controller at one small replica (the chart always renders its
+Service, which must have a ready endpoint for the `ready` check). Tasks: Argo CD is up
 (`crucible ready`), log in with the CLI, create an Application from a public example repo, sync it, change and
 watch drift. Checks use `kubectl`/`argocd --core` in the toolbox. It passes `crucible lint`; it is not added to the
 platform seed (the e2e suites stay as they are).

@@ -25,7 +25,7 @@ export function HostedLabsTable({ labs }: { labs: HostedLab[] }) {
   )
 }
 
-/** HostedLabs is the approver's list; a 403 (not an approver) or any error renders nothing. */
+/** HostedLabs is the approver's list; a 403 (not an approver), a 404 (Crucible's cluster isn't offered) or any error renders nothing. */
 export function HostedLabs() {
   const { data } = useFetch<HostedLab[]>('/api/labs/hosted', 15_000)
   return data ? <HostedLabsTable labs={data} /> : null

@@ -200,9 +200,12 @@ type cpuMemory struct {
 	Memory string `json:"memory"`
 }
 
-// HostedLabs lists the ready labs on Crucible's cluster that the user may approve (admins: all). Forbidden when they
-// may approve none at all, as a trainee.
+// HostedLabs lists the ready labs on Crucible's cluster that the user may approve (admins: all). NotFound when
+// Crucible's cluster isn't offered; Forbidden when they may approve none at all, as a trainee.
 func (s *Service) HostedLabs(ctx context.Context, u *auth.User) ([]HostedLab, error) {
+	if cl, ok := s.Runners["cluster"].(ClusterLabRunner); !ok || cl.Hosted == nil {
+		return nil, apperr.Wrap(apperr.NotFound, "Crucible's cluster isn't offered on this server")
+	}
 	st, err := s.platform()
 	if err != nil {
 		return nil, err

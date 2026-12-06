@@ -162,4 +162,10 @@ func TestHostedLabsList(t *testing.T) {
 		list[0].Requested.Memory != "192Mi" || list[0].Live != nil || list[0].User == "" {
 		t.Errorf("rows: %+v", list)
 	}
+	// Crucible's cluster not offered: no list at all (the Approvals page then shows no panel)
+	cl.Hosted = nil
+	f.s.Runners["cluster"] = cl
+	if l, err := f.s.HostedLabs(ctx, f.admin); !errors.Is(err, apperr.NotFound) {
+		t.Fatalf("hosted labs off: %+v %v", l, err)
+	}
 }

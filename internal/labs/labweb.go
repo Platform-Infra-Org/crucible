@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	networkingv1 "k8s.io/api/networking/v1"
@@ -175,50 +176,81 @@ func labWebObjects(cfg LabWebConfig, id string, web []content.LabWeb, vcluster b
 }
 
 // webKeys signs lab web tokens and cookies: HMAC-SHA256 under a random key made when the server starts (one replica;
-// a restart only means opening the UI again). A value is <user>.<expiry>.<mac>; the MAC also covers what it is
-// (token or cookie), the lab and the web entry, which come from the host it is presented to.
-type webKeys struct{ key []byte }
+// a restart only means opening the UI again). A value is <user>.<expiry>.<nonce>.<mac>; the MAC also covers what it
+// is (token or cookie), the lab and the web entry, which come from the host it is presented to. A token works once:
+// used ones are kept until they expire (one replica: in memory).
+type webKeys struct {
+	key  []byte
+	mu   sync.Mutex
+	used map[string]int64 // spent token → its expiry
+}
 
-func newWebKeys() webKeys {
+func newWebKeys() *webKeys {
 	k := make([]byte, 32)
 	_, _ = rand.Read(k) // never fails (crypto/rand, Go 1.24+)
-	return webKeys{k}
+	return &webKeys{key: k, used: map[string]int64{}}
 }
 
-func (k webKeys) sign(kind, id, name string, user, exp int64) string {
+func (k *webKeys) sign(kind, id, name string, user, exp int64, nonce string) string {
 	m := hmac.New(sha256.New, k.key)
-	fmt.Fprintf(m, "%s|%s|%s|%d|%d", kind, id, name, user, exp)
-	return strconv.FormatInt(user, 10) + "." + strconv.FormatInt(exp, 10) + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+	fmt.Fprintf(m, "%s|%s|%s|%d|%d|%s", kind, id, name, user, exp, nonce)
+	return strconv.FormatInt(user, 10) + "." + strconv.FormatInt(exp, 10) + "." + nonce + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-func (k webKeys) check(kind, v, id, name string, now time.Time) (int64, bool) {
-	us, rest, _ := strings.Cut(v, ".")
-	es, _, _ := strings.Cut(rest, ".")
-	user, err1 := strconv.ParseInt(us, 10, 64)
-	exp, err2 := strconv.ParseInt(es, 10, 64)
-	if err1 != nil || err2 != nil || now.Unix() >= exp || !hmac.Equal([]byte(v), []byte(k.sign(kind, id, name, user, exp))) {
+func (k *webKeys) mint(kind, id, name string, user int64, exp time.Time) string {
+	n := make([]byte, 9)
+	_, _ = rand.Read(n)
+	return k.sign(kind, id, name, user, exp.Unix(), base64.RawURLEncoding.EncodeToString(n))
+}
+
+func (k *webKeys) check(kind, v, id, name string, now time.Time) (user, exp int64, ok bool) {
+	f := strings.Split(v, ".")
+	if len(f) != 4 {
+		return 0, 0, false
+	}
+	user, err1 := strconv.ParseInt(f[0], 10, 64)
+	exp, err2 := strconv.ParseInt(f[1], 10, 64)
+	if err1 != nil || err2 != nil || now.Unix() >= exp || !hmac.Equal([]byte(v), []byte(k.sign(kind, id, name, user, exp, f[2]))) {
+		return 0, 0, false
+	}
+	return user, exp, true
+}
+
+func (k *webKeys) token(id, name string, user int64, now time.Time) string {
+	return k.mint("token", id, name, user, now.Add(webTokenTTL))
+}
+
+// useToken checks a token and spends it: the same token is refused from then on.
+func (k *webKeys) useToken(v, id, name string, now time.Time) (int64, bool) {
+	user, exp, ok := k.check("token", v, id, name, now)
+	if !ok {
 		return 0, false
 	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	// ponytail: a scan per use; the set holds only the last minute's tokens
+	for t, e := range k.used {
+		if now.Unix() >= e { // expired: refused by check from now on
+			delete(k.used, t)
+		}
+	}
+	if _, spent := k.used[v]; spent {
+		return 0, false
+	}
+	k.used[v] = exp
 	return user, true
 }
 
-func (k webKeys) token(id, name string, user int64, now time.Time) string {
-	return k.sign("token", id, name, user, now.Add(webTokenTTL).Unix())
+func (k *webKeys) cookie(id, name string, user int64, now time.Time) string {
+	return k.mint("cookie", id, name, user, now.Add(webCookieTTL))
 }
 
-func (k webKeys) checkToken(v, id, name string, now time.Time) (int64, bool) {
-	return k.check("token", v, id, name, now)
+func (k *webKeys) checkCookie(v, id, name string, now time.Time) (int64, bool) {
+	user, _, ok := k.check("cookie", v, id, name, now)
+	return user, ok
 }
 
-func (k webKeys) cookie(id, name string, user int64, now time.Time) string {
-	return k.sign("cookie", id, name, user, now.Add(webCookieTTL).Unix())
-}
-
-func (k webKeys) checkCookie(v, id, name string, now time.Time) (int64, bool) {
-	return k.check("cookie", v, id, name, now)
-}
-
-func (s *Service) labWebKeys() webKeys {
+func (s *Service) labWebKeys() *webKeys {
 	s.webKeysOnce.Do(func() { s.webKeys = newWebKeys() })
 	return s.webKeys
 }
@@ -257,7 +289,7 @@ type WebLink struct {
 	URL string `json:"url"`
 }
 
-// OpenWeb is the link that signs the caller in to a lab UI: its address with a 60 s token (spec §2.5).
+// OpenWeb is the link that signs the caller in to a lab UI: its address with a 60 s, single-use token (spec §2.5).
 func (s *Service) OpenWeb(ctx context.Context, u *auth.User, labID, name string) (*WebLink, error) {
 	inst, err := s.owned(ctx, u, labID)
 	if err != nil {
@@ -340,7 +372,7 @@ func (s *Service) LabWebAuth(w http.ResponseWriter, r *http.Request) {
 	// Absolute: Traefik resolves a relative Location against the auth URL, which is Crucible's in-cluster address.
 	home := h.Web.Address(id, name)
 	if enter {
-		if user, ok := k.checkToken(uri.Query().Get("t"), id, name, now); ok && maySee(user) {
+		if user, ok := k.useToken(uri.Query().Get("t"), id, name, now); ok && maySee(user) {
 			http.SetCookie(w, &http.Cookie{Name: labWebCookie, Value: k.cookie(id, name, user, now), Path: "/",
 				MaxAge: int(webCookieTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: h.Web.Scheme == "https"})
 			http.Redirect(w, r, home, http.StatusFound)

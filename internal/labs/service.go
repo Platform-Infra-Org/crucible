@@ -93,7 +93,7 @@ type Service struct {
 	meteredAt map[string]time.Time // per aws lab: its last Meter in this process (one API replica); dropped by EndMeter
 
 	webKeysOnce sync.Once
-	webKeys     webKeys // lab web tokens and cookies (labweb.go): a random key per process
+	webKeys     *webKeys // lab web tokens and cookies (labweb.go): a random key per process
 }
 
 // setupLock serialises setup runs for one lab so concurrent opens/resets cannot run a scenario twice.

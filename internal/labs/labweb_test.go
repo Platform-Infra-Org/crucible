@@ -143,7 +143,7 @@ func TestLabWebTokensAndCookies(t *testing.T) {
 	k, other := newWebKeys(), newWebKeys()
 	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 	tok := k.token(testID, "argocd", 7, now)
-	if u, ok := k.checkToken(tok, testID, "argocd", now.Add(59*time.Second)); !ok || u != 7 {
+	if u, ok := k.useToken(tok, testID, "argocd", now.Add(59*time.Second)); !ok || u != 7 {
 		t.Fatalf("a fresh token: %d %v", u, ok)
 	}
 	ck := k.cookie(testID, "argocd", 7, now)
@@ -156,14 +156,14 @@ func TestLabWebTokensAndCookies(t *testing.T) {
 		return string(b)
 	}
 	for name, ok := range map[string]bool{
-		"expired token":        mustNot(k.checkToken(tok, testID, "argocd", now.Add(61*time.Second))),
-		"token for other host": mustNot(k.checkToken(tok, testID, "grafana", now)),
-		"token for other lab":  mustNot(k.checkToken(tok, "ba9876543210", "argocd", now)),
-		"tampered token":       mustNot(k.checkToken(tamper(tok), testID, "argocd", now)),
-		"token of another key": mustNot(other.checkToken(tok, testID, "argocd", now)),
-		"other user in token":  mustNot(k.checkToken("8"+tok[1:], testID, "argocd", now)),
+		"expired token":        mustNot(k.useToken(tok, testID, "argocd", now.Add(61*time.Second))),
+		"token for other host": mustNot(k.useToken(tok, testID, "grafana", now)),
+		"token for other lab":  mustNot(k.useToken(tok, "ba9876543210", "argocd", now)),
+		"tampered token":       mustNot(k.useToken(tamper(tok), testID, "argocd", now)),
+		"token of another key": mustNot(other.useToken(tok, testID, "argocd", now)),
+		"other user in token":  mustNot(k.useToken("8"+tok[1:], testID, "argocd", now)),
 		"token as a cookie":    mustNot(k.checkCookie(tok, testID, "argocd", now)),
-		"cookie as a token":    mustNot(k.checkToken(ck, testID, "argocd", now)),
+		"cookie as a token":    mustNot(k.useToken(ck, testID, "argocd", now)),
 		"expired cookie":       mustNot(k.checkCookie(ck, testID, "argocd", now.Add(8*time.Hour+time.Second))),
 		"cookie for other web": mustNot(k.checkCookie(ck, testID, "grafana", now)),
 		"cookie for other lab": mustNot(k.checkCookie(ck, "ba9876543210", "argocd", now)),
@@ -178,6 +178,36 @@ func TestLabWebTokensAndCookies(t *testing.T) {
 }
 
 func mustNot(_ int64, ok bool) bool { return !ok }
+
+// An enter token works once: two links made in the same second differ, a used one is refused, and the used set
+// forgets a token once it has expired (expiry refuses it from then on).
+func TestLabWebTokensAreSingleUse(t *testing.T) {
+	k := newWebKeys()
+	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	tok, tok2 := k.token(testID, "argocd", 7, now), k.token(testID, "argocd", 7, now)
+	if tok == tok2 {
+		t.Fatal("two links made in the same second are the same token")
+	}
+	if u, ok := k.useToken(tok, testID, "argocd", now); !ok || u != 7 {
+		t.Fatalf("first use: %d %v", u, ok)
+	}
+	if _, ok := k.useToken(tok, testID, "argocd", now.Add(time.Second)); ok {
+		t.Fatal("a used token is accepted again")
+	}
+	if _, ok := k.useToken(tok2, testID, "argocd", now.Add(time.Second)); !ok {
+		t.Fatal("the other link was spent with the first")
+	}
+	later := now.Add(webTokenTTL + time.Second)
+	if _, ok := k.useToken(k.token(testID, "argocd", 7, later), testID, "argocd", later); !ok {
+		t.Fatal("a fresh token later")
+	}
+	if len(k.used) != 1 {
+		t.Fatalf("expired tokens kept in the used set: %d", len(k.used))
+	}
+	if _, ok := k.useToken(tok, testID, "argocd", later); ok {
+		t.Fatal("an expired, forgotten token is accepted")
+	}
+}
 
 func TestProvisionCreatesLabWebObjects(t *testing.T) {
 	ctx := context.Background()
@@ -291,7 +321,8 @@ func TestLabWebAuthOutcomes(t *testing.T) {
 	k, now := f.s.labWebKeys(), f.clk.Now()
 
 	// enter: a valid token for this host → 302 to / with the cookie
-	w := f.auth(t, authReq{host: host, uri: "/_crucible/enter?t=" + k.token(in.ID, "argocd", f.u.ID, now)})
+	enterURI := "/_crucible/enter?t=" + k.token(in.ID, "argocd", f.u.ID, now)
+	w := f.auth(t, authReq{host: host, uri: enterURI})
 	// absolute: Traefik resolves a relative Location against the auth URL, not the lab's host
 	home := "http://argocd-" + in.ID + ".lab.localhost:18081/"
 	if w.Code != http.StatusFound || w.Header().Get("Location") != home {
@@ -307,6 +338,12 @@ func TestLabWebAuthOutcomes(t *testing.T) {
 	}
 	if u, ok := k.checkCookie(c.Value, in.ID, "argocd", now); !ok || u != f.u.ID {
 		t.Fatalf("the cookie's value: %d %v", u, ok)
+	}
+
+	// the same link again, without the cookie: refused, and no cookie (single use, spec §2.5)
+	again := f.auth(t, authReq{host: host, uri: enterURI})
+	if again.Code != http.StatusUnauthorized || len(again.Result().Cookies()) != 0 {
+		t.Fatalf("a second enter with the same token: %d %v", again.Code, again.Result().Cookies())
 	}
 
 	// with the cookie: 200, on any path; a tossed bad cookie beside it changes nothing
@@ -393,7 +430,7 @@ func TestOpenLabWeb(t *testing.T) {
 	if !strings.HasPrefix(link.URL, prefix) {
 		t.Fatalf("url: %s", link.URL)
 	}
-	if u, ok := f.s.labWebKeys().checkToken(strings.TrimPrefix(link.URL, prefix), in.ID, "grafana", f.clk.Now()); !ok || u != f.u.ID {
+	if u, ok := f.s.labWebKeys().useToken(strings.TrimPrefix(link.URL, prefix), in.ID, "grafana", f.clk.Now()); !ok || u != f.u.ID {
 		t.Fatalf("the link's token: %d %v", u, ok)
 	}
 	if _, err := f.s.OpenWeb(ctx, f.other, in.ID, "grafana"); !errors.Is(err, apperr.NotFound) {

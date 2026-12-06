@@ -56,9 +56,29 @@ func TestLintRefusesUnpricedTypesOffline(t *testing.T) {
 	}
 }
 
+// noAWS cuts a test off from every way the AWS SDK finds an account: no terraform or aws on PATH, an empty home (no
+// ~/.aws, no Crucible config, no SSO token cache), no credential or profile variables, no instance metadata. A command
+// that gets past its argument checks then fails to load credentials. Without this, a developer signed in to AWS runs
+// the real command: invite once created a Cognito user from this test.
+func noAWS(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("AWS_CONFIG_FILE", filepath.Join(dir, "no-aws-config"))
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(dir, "no-aws-credentials"))
+	for _, k := range []string{"AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+		"AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN", "AWS_CONTAINER_CREDENTIALS_FULL_URI", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	t.Setenv("AWS_ENDPOINT_URL", "http://127.0.0.1:1") // and should credentials still turn up, every call goes nowhere
+}
+
 // A negative budget is refused before anything runs (terraform would reject it only after init).
 func TestLabsInitRefusesANegativeBudget(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // no terraform or aws on PATH: a regression fails, it never reaches AWS
+	noAWS(t)
 	if code := awsCmd([]string{"labs-init", "--region", "eu-west-1", "--budget-usd", "-5"}); code != 2 {
 		t.Fatalf("exit %d", code)
 	}
@@ -66,14 +86,14 @@ func TestLabsInitRefusesANegativeBudget(t *testing.T) {
 
 // An allowed-regions list without --region is refused before anything runs (terraform would refuse it only after init).
 func TestLabsInitRefusesAllowedRegionsWithoutItsRegion(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // no terraform or aws on PATH: a regression fails, it never reaches AWS
+	noAWS(t)
 	if code := awsCmd([]string{"labs-init", "--region", "eu-west-1", "--allowed-regions", "eu-central-1, us-east-1"}); code != 2 {
 		t.Fatalf("exit %d", code)
 	}
 }
 
 func TestInviteNeedsOneEmail(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // no terraform or aws on PATH: a regression fails, it never reaches AWS
+	noAWS(t)
 	for _, args := range [][]string{{"invite"}, {"invite", "--name", "Alice"}, {"invite", "a@example.com", "b@example.com"}} {
 		if code := awsCmd(args); code != 2 {
 			t.Errorf("%v: exit %d", args, code)
@@ -125,7 +145,7 @@ func TestAgentAndReadyAreSubcommands(t *testing.T) {
 }
 
 func TestDeployVersionAndBuildAreExclusive(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // no terraform or aws on PATH: a regression fails, it never reaches AWS
+	noAWS(t)
 	if code := awsCmd([]string{"deploy", "--version", "v1.0.0", "--build"}); code != 2 {
 		t.Fatalf("exit %d", code)
 	}

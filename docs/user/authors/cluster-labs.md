@@ -118,6 +118,8 @@ toolbox and checks run on Crucible's side, and ending the lab deletes the virtua
   `service` is the Service's name in the lab's namespace and `port` is from 1 to 65535.
 - **A few at a time.** Only a set number of labs (3 unless the install changes it) run on Crucible's cluster at once.
   Past that, a start is refused with *Crucible's cluster is full right now (3 labs running). Try again later, or pick
-  a cluster of your own.* A class that runs a hosted lab together should plan for it, or use their own clusters.
+  a cluster of your own.* A lab with `isolation: namespace` has its own, higher cap (8 unless the install changes it)
+  and is refused with *Crucible's cluster is running as many namespace labs as it allows (8). Try again when one
+  ends.* A class that runs a hosted lab together should plan for it, or use their own clusters.
 - **No way out to private networks.** Pods reach the internet and each other, never the node, the cloud's metadata
   service or other labs.

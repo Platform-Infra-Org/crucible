@@ -44,7 +44,7 @@ func hostedFx(t *testing.T) *fx {
 	}
 	agent, _ := agentFake(true, ap.KubeContext{Name: "kind-dev"})
 	cs := hostedCluster(func(*corev1.Pod) {}) // the installer never finishes
-	f.s.Runners["cluster"] = ClusterLabRunner{Agent: agent, Hosted: hostedRunner(cs, &fakeExec{}), MaxHosted: 2, CrucibleNamespace: "crucible"}
+	f.s.Runners["cluster"] = ClusterLabRunner{Agent: agent, Hosted: hostedRunner(cs, &fakeExec{}), MaxHosted: 2, MaxNamespaceHosted: 2, CrucibleNamespace: "crucible"}
 	f.s.Estimators["cluster"] = FixedRates{}
 	t.Cleanup(func() { settleHosted(t, f, cs) })
 	return f

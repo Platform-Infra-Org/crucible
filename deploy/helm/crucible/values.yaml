@@ -36,6 +36,7 @@ clusterLabs:
 hostedClusterLabs:
   enabled: false           # cluster labs on Crucible's own cluster, a vCluster per lab in lab-<id>; needs clusterLabs.enabled and toolboxImage (docs/runbooks/aws.md)
   maxLabs: 3               # at most this many hosted labs at once; 750m CPU and 2Gi of requests each by default (docs/aws-deploy.html)
+  maxNamespaceLabs: 8      # the same for isolation: namespace labs (no API server of their own; 250m CPU and 512Mi each by default)
   maxLab:                  # the most one hosted lab may ask for (lab.yaml cluster.resources); a lab over any value is refused
     cpu: "4"               # reserved CPU (a lab above the default size in any value waits for an approver)
     memory: 8Gi

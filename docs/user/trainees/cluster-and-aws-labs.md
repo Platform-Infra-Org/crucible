@@ -18,7 +18,8 @@ Crucible either way.
   namespaces, CRDs and cluster roles in it. Your terminals open in a toolbox pointed at it, checks run on Crucible's
   side, and ending the lab removes the virtual cluster and everything in it. Only a few labs run there at once; when
   it is full you see *Crucible's cluster is full right now (3 labs running). Try again later, or pick a cluster of
-  your own.* Try again once someone ends theirs, or pick your own cluster from the list. When Crucible's cluster is
+  your own.* Some labs run without a virtual cluster and have more room; when those are full you see *Crucible's cluster is
+  running as many namespace labs as it allows (8). Try again when one ends.* Try again once someone ends theirs, or pick your own cluster from the list. When Crucible's cluster is
   the only choice, a line under the list says how to add your own: **connect your laptop**, and its clusters show up.
 - **A cluster of your own**, through your laptop agent: a kind cluster on your laptop, or a remote one you can use.
   The rest of the list is the contexts in your kubeconfig. The lab installs into its own namespace there, your

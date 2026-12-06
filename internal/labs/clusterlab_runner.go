@@ -18,6 +18,8 @@ type ClusterLabRunner struct {
 	Kube   *ClusterRunner       // the lab cluster, when there is one: ends hosted labs even after hosted is switched off
 	// MaxHosted is how many hosted labs may run at once (CRUCIBLE_HOSTED_CLUSTER_MAX_LABS); 0 means DefaultMaxHosted.
 	MaxHosted int
+	// MaxNamespaceHosted is the same for namespace labs (CRUCIBLE_HOSTED_CLUSTER_MAX_NAMESPACE_LABS); 0 means DefaultMaxNamespaceHosted.
+	MaxNamespaceHosted int
 	// Ceiling is the most one hosted lab may ask for (CRUCIBLE_HOSTED_CLUSTER_MAX_LAB); zero means DefaultCeiling.
 	Ceiling Resources
 	// System is what k3s's own pods hold, kept out of the room for labs (CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE).
@@ -28,6 +30,20 @@ type ClusterLabRunner struct {
 
 // DefaultMaxHosted: three default labs (750m each) fit beside k3s and Crucible on the default 4 vCPU node.
 const DefaultMaxHosted = 3
+
+// DefaultMaxNamespaceHosted: a namespace lab runs no API server of its own, so more of them fit.
+const DefaultMaxNamespaceHosted = 8
+
+// maxFor is the cap of one kind of hosted lab (isolation vclusterIsolation or namespaceIsolation).
+func (c ClusterLabRunner) maxFor(isolation string) int {
+	if isolation == namespaceIsolation {
+		if c.MaxNamespaceHosted > 0 {
+			return c.MaxNamespaceHosted
+		}
+		return DefaultMaxNamespaceHosted
+	}
+	return c.maxHosted()
+}
 
 func (c ClusterLabRunner) maxHosted() int {
 	if c.MaxHosted > 0 {

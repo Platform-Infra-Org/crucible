@@ -1244,8 +1244,9 @@ body { margin: 0; }
         (Helm <code>hostedClusterLabs.maxLabs</code>, default 3) hosted labs run at once: the server counts them under a lock
         when one starts or is approved, labs being made, running or still being removed included (a request waiting for an
         approver holds none), and refuses the next with <i>Crucible's cluster is full
-        right now (3 labs running). Try again later, or pick a cluster of your own.</i> Labs on trainees' own clusters don't
-        count. And the API, Postgres and the backup job run at PriorityClass <code>crucible-platform</code> (value 1000000)
+        right now (3 labs running). Try again later, or pick a cluster of your own.</i> Labs with <code>isolation: namespace</code> (no vCluster; 250m and 512 MiB by default) are counted apart against
+        <code>hosted_cluster_max_namespace_labs</code> (Helm <code>hostedClusterLabs.maxNamespaceLabs</code>, default 8): a full set of one kind never
+        blocks the other. Labs on trainees' own clusters don't count. And the API, Postgres and the backup job run at PriorityClass <code>crucible-platform</code> (value 1000000)
         with Guaranteed QoS, so a lab pod can never keep them from scheduling, and under memory pressure lab pods go first. No lab
         pod may take that class or a system one: the quota <code>lab-reserved-priorities</code> allows zero such pods.</p>
         <p>On the default <code>t3a.xlarge</code> (4 vCPU, 16 GiB) three default labs fit: 4 vCPU less 0.5 for k3s and 0.75

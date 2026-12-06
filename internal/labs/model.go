@@ -30,6 +30,7 @@ const (
 
 type Instance struct {
 	ClusterContext                              string // runtime cluster: the kubeconfig context it runs on (display only)
+	ClusterIsolation                            string // a hosted lab: vclusterIsolation | namespaceIsolation ("" for any other lab)
 	SleptAt, WokeAt, WakingSince                *time.Time
 	SleptAs                                     string // "" | hibernated | stopped
 	ID                                          string

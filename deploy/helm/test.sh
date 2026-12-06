@@ -186,6 +186,13 @@ for n in 0 -1; do
   if err=$(helm template t "$chart" $hosted --set hostedClusterLabs.maxLabs=$n 2>&1 >/dev/null); then echo "hostedClusterLabs.maxLabs=$n must fail"; exit 1; fi
   grep -q 'hostedClusterLabs.maxLabs must be at least 1' <<<"$err" || { echo "maxLabs=$n failed, but not by the guard: $err"; exit 1; }
 done
+grep -q 'name: CRUCIBLE_HOSTED_CLUSTER_MAX_NAMESPACE_LABS, value: "8"' <<<"$hout" || { echo "missing: CRUCIBLE_HOSTED_CLUSTER_MAX_NAMESPACE_LABS, default 8"; exit 1; }
+grep -q 'name: CRUCIBLE_HOSTED_CLUSTER_MAX_NAMESPACE_LABS, value: "5"' <<<"$(helm template t "$chart" $hosted --set hostedClusterLabs.maxNamespaceLabs=5)" ||
+  { echo "hostedClusterLabs.maxNamespaceLabs must reach the API"; exit 1; }
+for n in 0 -1; do
+  if err=$(helm template t "$chart" $hosted --set hostedClusterLabs.maxNamespaceLabs=$n 2>&1 >/dev/null); then echo "hostedClusterLabs.maxNamespaceLabs=$n must fail"; exit 1; fi
+  grep -q 'hostedClusterLabs.maxNamespaceLabs must be at least 1' <<<"$err" || { echo "maxNamespaceLabs=$n failed, but not by the guard: $err"; exit 1; }
+done
 # The room for hosted labs: the per-lab ceiling, the system reserve and Crucible's namespace reach the API.
 for want in 'name: CRUCIBLE_HOSTED_CLUSTER_MAX_LAB, value: "cpu=4,cpu_limit=16,memory=8Gi,memory_limit=16Gi,pods=100,storage=50Gi"' \
   'name: CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE, value: "cpu=500m,memory=1Gi"' 'name: CRUCIBLE_NAMESPACE, value: "default"'; do

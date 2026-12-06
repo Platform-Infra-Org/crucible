@@ -244,6 +244,16 @@ variable "hosted_cluster_max_labs" {
   }
 }
 
+variable "hosted_cluster_max_namespace_labs" {
+  type        = number
+  default     = 8
+  description = "At most this many hosted cluster labs with isolation: namespace run at once, counted apart from the vCluster ones. Each requests 250m CPU and 512 MiB by default and runs no API server of its own."
+  validation {
+    condition     = var.hosted_cluster_max_namespace_labs >= 1 && floor(var.hosted_cluster_max_namespace_labs) == var.hosted_cluster_max_namespace_labs
+    error_message = "hosted_cluster_max_namespace_labs must be a positive whole number."
+  }
+}
+
 variable "hosted_cluster_max_lab" {
   type        = map(string)
   default     = { cpu = "4", memory = "8Gi", cpu_limit = "16", memory_limit = "16Gi", pods = "100", storage = "50Gi" }

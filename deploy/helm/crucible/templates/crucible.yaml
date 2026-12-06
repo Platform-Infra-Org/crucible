@@ -103,6 +103,8 @@ spec:
             {{- if lt (.Values.hostedClusterLabs.maxLabs | int) 1 }}{{ fail "hostedClusterLabs.maxLabs must be at least 1 (switch hosted cluster labs off with hostedClusterLabs.enabled=false)" }}{{ end }}
             - { name: CRUCIBLE_HOSTED_CLUSTER_LABS, value: "1" }
             - { name: CRUCIBLE_HOSTED_CLUSTER_MAX_LABS, value: {{ .Values.hostedClusterLabs.maxLabs | int | quote }} }
+            {{- if lt (.Values.hostedClusterLabs.maxNamespaceLabs | int) 1 }}{{ fail "hostedClusterLabs.maxNamespaceLabs must be at least 1" }}{{ end }}
+            - { name: CRUCIBLE_HOSTED_CLUSTER_MAX_NAMESPACE_LABS, value: {{ .Values.hostedClusterLabs.maxNamespaceLabs | int | quote }} }
             - { name: CRUCIBLE_HOSTED_CLUSTER_MAX_LAB, value: {{ include "crucible.sizes" .Values.hostedClusterLabs.maxLab | quote }} }
             - { name: CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE, value: {{ include "crucible.sizes" .Values.hostedClusterLabs.systemReserve | quote }} }
             - { name: CRUCIBLE_NAMESPACE, value: {{ .Release.Namespace | quote }} }   # Crucible's own pods: kept out of the room for labs

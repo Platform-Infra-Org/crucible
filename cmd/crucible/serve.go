@@ -270,6 +270,10 @@ func run(ctx context.Context) error {
 			return err
 		}
 		slog.Info("hosted cluster labs: at most this many run at once", "max", cr.MaxHosted)
+		if cr.MaxNamespaceHosted, err = hostedMaxNamespaceLabs(os.Getenv("CRUCIBLE_HOSTED_CLUSTER_MAX_NAMESPACE_LABS")); err != nil {
+			return err
+		}
+		slog.Info("hosted namespace labs: at most this many run at once", "max", cr.MaxNamespaceHosted)
 		if cr.Ceiling, err = hostedMaxLab(os.Getenv("CRUCIBLE_HOSTED_CLUSTER_MAX_LAB")); err != nil {
 			return err
 		}
@@ -524,6 +528,18 @@ func hostedMaxLabs(v string) (int, error) {
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 {
 		return 0, errors.New("CRUCIBLE_HOSTED_CLUSTER_MAX_LABS must be a positive whole number")
+	}
+	return n, nil
+}
+
+// hostedMaxNamespaceLabs reads CRUCIBLE_HOSTED_CLUSTER_MAX_NAMESPACE_LABS: unset is the default.
+func hostedMaxNamespaceLabs(v string) (int, error) {
+	if v == "" {
+		return labs.DefaultMaxNamespaceHosted, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return 0, errors.New("CRUCIBLE_HOSTED_CLUSTER_MAX_NAMESPACE_LABS must be a positive whole number")
 	}
 	return n, nil
 }

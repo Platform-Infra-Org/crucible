@@ -12,16 +12,20 @@ type Resources struct {
 	Pods                                        int64
 }
 
-// DefaultResources is the size of a lab that sets none.
-func DefaultResources() Resources {
-	d := func(k string) resource.Quantity { return resource.MustParse(content.DefaultLabResources[k]) }
-	return Resources{CPU: d("cpu"), Memory: d("memory"), CPULimit: d("cpu_limit"), MemoryLimit: d("memory_limit"), Storage: d("storage"), Pods: content.DefaultLabPods}
+// DefaultResources is the size of a vCluster lab that sets none.
+func DefaultResources() Resources { return DefaultResourcesFor(false) }
+
+// DefaultResourcesFor is the size of a lab of the given kind that sets none (spec 2026-12-06 §1.3).
+func DefaultResourcesFor(namespaceOnly bool) Resources {
+	sizes, pods := content.DefaultsFor(namespaceOnly)
+	d := func(k string) resource.Quantity { return resource.MustParse(sizes[k]) }
+	return Resources{CPU: d("cpu"), Memory: d("memory"), CPULimit: d("cpu_limit"), MemoryLimit: d("memory_limit"), Storage: d("storage"), Pods: int64(pods)}
 }
 
-// ResourcesOf is the lab's chosen size; anything it leaves out takes the default. Lint has checked the values; an
+// ResourcesOf is the lab's chosen size; anything it leaves out takes the default of its kind. Lint has checked the values; an
 // unparsable one falls back to the default.
 func ResourcesOf(lab *content.Lab) Resources {
-	r := DefaultResources()
+	r := DefaultResourcesFor(lab != nil && lab.Cluster.NamespaceOnly())
 	if lab == nil || lab.Cluster == nil || lab.Cluster.Resources == nil {
 		return r
 	}

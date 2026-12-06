@@ -214,3 +214,77 @@ func TestLabNamespacesReservePlatformPriorities(t *testing.T) {
 		}
 	}
 }
+
+func namespaceFixture(t *testing.T) namespaceObjects {
+	t.Helper()
+	res := ResourcesOf(&content.Lab{Cluster: &content.ClusterLab{Isolation: "namespace"}})
+	o, err := newNamespaceObjects("0123456789ab", "toolbox:1", netip.MustParseAddrPort("10.1.2.3:6443"), "web db", res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+// A namespace lab sits behind the same fence as a vCluster lab, sized from the namespace defaults.
+func TestNamespaceLabFence(t *testing.T) {
+	o, vc := namespaceFixture(t), hostedFixture(t)
+	if !reflect.DeepEqual(o.Namespace, vc.Namespace) || !reflect.DeepEqual(o.Reserved, vc.Reserved) || !reflect.DeepEqual(o.Limits, vc.Limits) ||
+		!reflect.DeepEqual(o.Network, vc.Network) || !reflect.DeepEqual(o.ControlAPI, vc.ControlAPI) {
+		t.Fatal("a namespace lab's namespace, limits and policies must be a vCluster lab's")
+	}
+	want := map[corev1.ResourceName]string{"pods": "10", "requests.cpu": "250m", "requests.memory": "512Mi", "limits.cpu": "2",
+		"limits.memory": "2Gi", "requests.storage": "5Gi", "services.loadbalancers": "0", "services.nodeports": "0"}
+	for k, v := range want {
+		if got := o.Quota.Spec.Hard[k]; got.Cmp(resource.MustParse(v)) != 0 {
+			t.Errorf("%s = %s, want %s", k, got.String(), v)
+		}
+	}
+}
+
+func TestNamespaceLabAccount(t *testing.T) {
+	o := namespaceFixture(t)
+	if o.SA.Name != "lab" || o.SA.Namespace != "lab-0123456789ab" || o.SA.Labels[labLabel] != "0123456789ab" {
+		t.Errorf("service account = %+v", o.SA.ObjectMeta)
+	}
+	b := o.Binding
+	if b.Name != "lab" || b.Namespace != "lab-0123456789ab" || b.RoleRef.APIGroup != "rbac.authorization.k8s.io" || b.RoleRef.Kind != "ClusterRole" ||
+		b.RoleRef.Name != "crucible-lab-namespace" || len(b.Subjects) != 1 || b.Subjects[0].Kind != "ServiceAccount" ||
+		b.Subjects[0].Name != "lab" || b.Subjects[0].Namespace != "lab-0123456789ab" {
+		t.Errorf("binding = %+v", b)
+	}
+}
+
+func TestNamespaceLabToolbox(t *testing.T) {
+	p, vc := namespaceFixture(t).Toolbox, hostedFixture(t).Toolbox
+	if p.Name != "lab" || p.Namespace != "lab-0123456789ab" || p.Labels[controlLabel] != "control" || p.Labels[labLabel] != "0123456789ab" ||
+		p.Spec.ServiceAccountName != "lab" || !*p.Spec.AutomountServiceAccountToken || *p.Spec.EnableServiceLinks ||
+		p.Spec.RestartPolicy != corev1.RestartPolicyNever || !reflect.DeepEqual(p.Spec.InitContainers, []corev1.Container{imdsGuardContainer()}) ||
+		!reflect.DeepEqual(p.Spec.SecurityContext, vc.Spec.SecurityContext) {
+		t.Errorf("toolbox pod = %+v %+v", p.ObjectMeta, p.Spec)
+	}
+	c := p.Spec.Containers[0]
+	// The trainee's kubeconfig: the pod's own token (read on every call, so it rotates) and CA, pointed at the lab's
+	// namespace, mode 600, in place before the pod is ready.
+	cmd := "umask 077 && export KUBECONFIG=/tmp/kubeconfig.new && " +
+		"kubectl config set-cluster crucible --server=https://kubernetes.default.svc --certificate-authority=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt --embed-certs=true >/dev/null && " +
+		"kubectl config set users.lab.tokenFile /var/run/secrets/kubernetes.io/serviceaccount/token >/dev/null && " +
+		"kubectl config set-context crucible --cluster=crucible --user=lab --namespace=lab-0123456789ab >/dev/null && " +
+		"kubectl config use-context crucible >/dev/null && mv /tmp/kubeconfig.new /tmp/kubeconfig && exec sleep infinity"
+	if c.Name != toolboxContainer || c.Image != "toolbox:1" || !reflect.DeepEqual(c.Command, []string{"sh", "-c", cmd}) ||
+		!reflect.DeepEqual(c.ReadinessProbe, vc.Spec.Containers[0].ReadinessProbe) || !reflect.DeepEqual(c.Env, vc.Spec.Containers[0].Env) ||
+		!reflect.DeepEqual(c.SecurityContext, vc.Spec.Containers[0].SecurityContext) {
+		t.Errorf("toolbox container = %+v", c)
+	}
+	if len(p.Spec.Volumes) != 1 || p.Spec.Volumes[0].EmptyDir == nil || len(c.VolumeMounts) != 1 || c.VolumeMounts[0].MountPath != "/lab" {
+		t.Errorf("only /lab is mounted (no vCluster secret): %+v %+v", p.Spec.Volumes, c.VolumeMounts)
+	}
+}
+
+func TestNamespaceObjectsRejectBadInput(t *testing.T) {
+	if _, err := newNamespaceObjects("../x", "t", netip.MustParseAddrPort("10.1.2.3:6443"), "", DefaultResources()); err == nil {
+		t.Error("bad id accepted")
+	}
+	if _, err := newNamespaceObjects("0123456789ab", "t", netip.MustParseAddrPort("0.0.0.0:6443"), "", DefaultResources()); err == nil {
+		t.Error("unspecified api accepted")
+	}
+}

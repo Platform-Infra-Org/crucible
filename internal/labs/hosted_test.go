@@ -110,6 +110,54 @@ func TestHostedProvisionOrderAndScripts(t *testing.T) {
 	}
 }
 
+// A namespace lab: no installer and no vCluster. The lab's own account and its binding, then the toolbox, then the
+// charts straight into lab-<id> (which exists already, so no namespace script).
+func TestNamespaceLabProvisionOrderAndScripts(t *testing.T) {
+	cs := hostedCluster(func(*corev1.Pod) { t.Fatal("a namespace lab has no installer") })
+	fe := &fakeExec{}
+	lab := hostedLab()
+	lab.Cluster.Isolation = "namespace"
+	if err := hostedRunner(cs, fe).ProvisionLab(context.Background(), &Instance{ID: testID}, lab); err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, a := range cs.Actions() {
+		if a.GetVerb() == "create" {
+			o := a.(k8stesting.CreateAction).GetObject().(metav1.Object)
+			order = append(order, a.GetResource().Resource+"/"+o.GetName())
+		}
+	}
+	want := []string{"namespaces/lab-" + testID, "resourcequotas/lab-quota", "resourcequotas/" + reservedQuotaName,
+		"limitranges/lab-limits", "networkpolicies/lab-default-deny", "networkpolicies/lab-control-api", "serviceaccounts/lab",
+		"rolebindings/lab", "pods/lab"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("create order:\n got %v\nwant %v", order, want)
+	}
+	ns := "lab-" + testID
+	q, _ := cs.CoreV1().ResourceQuotas(ns).Get(context.Background(), "lab-quota", metav1.GetOptions{})
+	if cpu := q.Spec.Hard[corev1.ResourceRequestsCPU]; cpu.String() != "250m" {
+		t.Fatalf("a namespace lab is sized from its own kind's defaults: %s", cpu.String())
+	}
+	tb, _ := cs.CoreV1().Pods(ns).Get(context.Background(), labPod, metav1.GetOptions{})
+	if tb.Spec.ServiceAccountName != "lab" {
+		t.Fatalf("toolbox runs as %q", tb.Spec.ServiceAccountName)
+	}
+
+	spec := clusterSpec(lab, HostedContext, "toolbox:1")
+	wantCmds := [][]string{{"tar", "xzf", "-", "-C", "/lab"}}
+	for _, ch := range spec.Charts {
+		wantCmds = append(wantCmds, []string{"sh", "-c", clusterlab.RenderScript(ch, ns)}, []string{"sh", "-c", clusterlab.InstallScript(ch, ns)})
+	}
+	if len(fe.calls) != len(wantCmds) {
+		t.Fatalf("exec calls: %+v", fe.calls)
+	}
+	for i, c := range fe.calls {
+		if c.ns != ns || c.pod != labPod || c.container != toolboxContainer || !slices.Equal(c.cmd, wantCmds[i]) {
+			t.Fatalf("exec %d:\n got %+v\nwant %q", i, c, wantCmds[i])
+		}
+	}
+}
+
 func TestHostedInstallerFailureStops(t *testing.T) {
 	cs := hostedCluster(func(p *corev1.Pod) { p.Status.Phase = corev1.PodFailed; p.Status.Message = "boom" })
 	fe := &fakeExec{}
@@ -126,19 +174,23 @@ func TestHostedInstallerFailureStops(t *testing.T) {
 }
 
 func TestHostedRefusesUndeclaredClusterWideKinds(t *testing.T) {
-	fe := &fakeExec{fn: func(_ context.Context, cmd []string, o remotecommand.StreamOptions) error {
-		if strings.Contains(strings.Join(cmd, " "), "helm template") {
-			_, _ = o.Stdout.Write([]byte("apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\n"))
+	for _, iso := range []string{"", "namespace"} {
+		fe := &fakeExec{fn: func(_ context.Context, cmd []string, o remotecommand.StreamOptions) error {
+			if strings.Contains(strings.Join(cmd, " "), "helm template") {
+				_, _ = o.Stdout.Write([]byte("apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\n"))
+			}
+			return nil
+		}}
+		lab := hostedLab()
+		lab.Cluster.Isolation = iso
+		err := hostedRunner(hostedCluster(installerSucceeded), fe).ProvisionLab(context.Background(), &Instance{ID: testID}, lab)
+		if err == nil || !strings.Contains(err.Error(), "doesn't declare cluster_wide") {
+			t.Fatalf("%q: err = %v", iso, err)
 		}
-		return nil
-	}}
-	err := hostedRunner(hostedCluster(installerSucceeded), fe).ProvisionLab(context.Background(), &Instance{ID: testID}, hostedLab())
-	if err == nil || !strings.Contains(err.Error(), "doesn't declare cluster_wide") {
-		t.Fatalf("err = %v", err)
-	}
-	for _, c := range fe.calls {
-		if strings.Contains(strings.Join(c.cmd, " "), "helm upgrade") {
-			t.Fatal("a refused chart must not be installed")
+		for _, c := range fe.calls {
+			if strings.Contains(strings.Join(c.cmd, " "), "helm upgrade") {
+				t.Fatalf("%q: a refused chart must not be installed", iso)
+			}
 		}
 	}
 }

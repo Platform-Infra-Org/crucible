@@ -103,7 +103,9 @@ toolbox and checks run on Crucible's side, and ending the lab deletes the virtua
   that needs only its own namespace (a chart, a few pods, `kubectl` on what it made): it starts faster and asks for
   less. The trainee has rights in that namespace only, so they can't create namespaces, read nodes, or create
   cluster-wide resources, and `crucible lint` refuses `cluster_wide: true` with it. A lab that asks the trainee to do
-  any of those needs `vcluster`. Its defaults are 250m CPU, 512Mi, limits of 2 CPUs and 2Gi, 5Gi of storage and 10
+  any of those needs `vcluster`. Its charts may make workloads, services, config maps, secrets, volume claims,
+  service accounts, Roles and RoleBindings in the namespace, but not NetworkPolicies, Ingresses or Gateway API routes:
+  a chart that makes one fails with Kubernetes' own *forbidden* message, which the lab's error shows. Its defaults are 250m CPU, 512Mi, limits of 2 CPUs and 2Gi, 5Gi of storage and 10
   pods; the least `crucible lint` accepts is 100m CPU, 128Mi and 2 pods (what the lab's toolbox needs). Any request
   above the default waits for an approver, as for a vCluster lab.
 - **Open a service in the browser.** Add up to 3 `web` entries to offer a Service to the trainee (on Crucible's

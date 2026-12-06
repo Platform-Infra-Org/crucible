@@ -106,7 +106,7 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 		if err != nil {
 			return err
 		}
-		if err := create(append(append(fence(o.labFence), account(o.SA, o.Binding)...), pod(o.Toolbox))...); err != nil {
+		if err := create(slices.Concat(fence(o.labFence), account(o.SA, o.Binding), []step{pod(o.Toolbox)})...); err != nil {
 			return err
 		}
 	} else {
@@ -114,7 +114,7 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 		if err != nil {
 			return err
 		}
-		if err := create(append(append(fence(o.labFence), account(o.InstallerSA, o.InstallerBinding)...), pod(o.Installer))...); err != nil {
+		if err := create(slices.Concat(fence(o.labFence), account(o.InstallerSA, o.InstallerBinding), []step{pod(o.Installer)})...); err != nil {
 			return err
 		}
 		ok, msg, err := h.Kube.waitDone(ctx, ns, installerName)

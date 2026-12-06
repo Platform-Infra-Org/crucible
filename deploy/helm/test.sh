@@ -173,7 +173,7 @@ if helm template t "$chart" $aws --set clusterLabs.enabled=false >/dev/null 2>&1
 if helm template t "$chart" $base --set awsLabs.enabled=true >/dev/null 2>&1; then echo "aws labs need the lab account's role ARNs"; exit 1; fi
 # Hosted cluster labs: a vCluster per lab in lab-<id> on Crucible's cluster. Off by default; when on, Crucible may create
 # only the installer's account and its binding to crucible-vcluster, and only Crucible marks a pod as the control plane.
-if grep -qE 'CRUCIBLE_HOSTED_CLUSTER_|CRUCIBLE_NAMESPACE|crucible-vcluster|crucible-lab-namespace|crucible-lab-control-label|crucible-lab-installer-binding|crucible-lab-external-ips|crucible-capacity|serviceaccounts|endpoints|nodes' <<<"$out"; then
+if grep -qE 'CRUCIBLE_HOSTED_CLUSTER_|CRUCIBLE_NAMESPACE|crucible-vcluster|crucible-lab-namespace|crucible-lab-control-label|crucible-lab-installer-binding|crucible-lab-external-ips|crucible-lab-toolbox|crucible-capacity|serviceaccounts|endpoints|nodes' <<<"$out"; then
   echo "hosted cluster labs must be opt-in"; exit 1
 fi
 hosted="$base --set hostedClusterLabs.enabled=true --set toolboxImage=x@sha256:y"
@@ -222,16 +222,17 @@ grep -A2 'resources: \[clusterroles\]' <<<"$cl" | grep -q 'verbs: \[bind\]' || {
 grep -A2 'resources: \[clusterroles\]' <<<"$cl" | grep -q 'resourceNames: \[crucible-vcluster, crucible-lab-namespace\]' || { echo "crucible-labs: bind only crucible-vcluster and crucible-lab-namespace"; exit 1; }
 # A namespace lab's own account: rights in its namespace only, and never a way to widen its fence.
 ln=$(named ClusterRole crucible-lab-namespace | grep -v "^ *#")   # the rules, not the comments
-for want in 'resources: \[pods, pods/log, pods/exec, pods/attach, pods/portforward, services, endpoints, configmaps, secrets, persistentvolumeclaims, serviceaccounts\]' \
-  'resources: \[events, resourcequotas, limitranges\]' 'resources: \[deployments, deployments/scale, statefulsets, statefulsets/scale, replicasets, replicasets/scale, daemonsets\]' \
+for want in 'resources: \[pods, pods/log, pods/exec, pods/attach, pods/portforward, services, configmaps, secrets, persistentvolumeclaims, serviceaccounts\]' \
+  'resources: \[endpoints, events, resourcequotas, limitranges\]' 'resources: \[deployments, deployments/scale, statefulsets, statefulsets/scale, replicasets, replicasets/scale, daemonsets\]' \
   'resources: \[jobs, cronjobs\]' 'resources: \[horizontalpodautoscalers\]' 'resources: \[poddisruptionbudgets\]' 'resources: \[leases\]' \
   'resources: \[roles, rolebindings\]' 'resources: \[networkpolicies, ingresses\]' 'resources: \[endpointslices\]'; do
   grep -q -- "$want" <<<"$ln" || { echo "crucible-lab-namespace: missing $want"; exit 1; }
 done
-for ro in 'events, resourcequotas, limitranges' 'networkpolicies, ingresses' 'endpointslices'; do
+for ro in 'endpoints, events, resourcequotas, limitranges' 'networkpolicies, ingresses' 'endpointslices'; do
   grep -A1 "resources: \[$ro\]" <<<"$ln" | grep -q 'verbs: \[get, list, watch\]$' || { echo "crucible-lab-namespace: $ro read only"; exit 1; }
 done
-[ "$(grep -c 'networkpolicies\|ingresses\|resourcequotas\|limitranges' <<<"$ln")" = 2 ] || { echo "crucible-lab-namespace: networkpolicies, ingresses, quotas and limits only in their read-only rules"; exit 1; }
+[ "$(grep -cE 'networkpolicies|ingresses|resourcequotas|limitranges|[[ ]endpoints[],]' <<<"$ln")" = 2 ] ||
+  { echo "crucible-lab-namespace: endpoints, networkpolicies, ingresses, quotas and limits only in their read-only rules"; exit 1; }
 if grep -qE '"\*"|- \*$|\[\*\]|escalate|impersonate|\bbind\b|clusterroles|clusterrolebindings|namespaces|nodes|gateway\.networking\.k8s\.io|traefik|httproutes|middlewares|pods/ephemeralcontainers|pods/status|services/status' <<<"$ln"; then
   echo "crucible-lab-namespace: no wildcards, no escalation, nothing cluster-scoped, no routes or middlewares"; exit 1
 fi
@@ -295,6 +296,17 @@ for want in 'operations: \[CREATE, UPDATE\], resources: \[services\]' "request.n
   grep -q -- "$want" <<<"$xip" || { echo "crucible-lab-external-ips: missing $want"; exit 1; }
 done
 grep -q 'crucible-api-only' <<<"$xip" && { echo "the externalIPs guard applies to everyone"; exit 1; }
+# Only Crucible makes or changes a lab's pod lab (its checks run there); the kubelet's pods/status stays free.
+lbox=$(named ValidatingAdmissionPolicy crucible-lab-toolbox | grep -v "^ *#")
+for want in 'operations: \[CREATE, UPDATE\], resources: \[pods, pods/ephemeralcontainers\] }' \
+  "expression: \"request.namespace.startsWith('lab-') && object.metadata.name == 'lab'\"" \
+  "expression: \"request.userInfo.username == 'system:serviceaccount:default:crucible'\"" \
+  'message: only Crucible may create or change a lab.s pod lab'; do
+  grep -q -- "$want" <<<"$lbox" || { echo "crucible-lab-toolbox: missing $want"; exit 1; }
+done
+if grep -qE 'pods/\*|pods/status|pods/binding|DELETE' <<<"$lbox"; then echo "crucible-lab-toolbox: never the kubelet's or scheduler's subresources, nor deletes"; exit 1; fi
+named ValidatingAdmissionPolicyBinding crucible-lab-toolbox | grep -A1 'policyName: crucible-lab-toolbox' | grep -q 'validationActions: \[Deny\]' ||
+  { echo "missing: the toolbox guard's binding"; exit 1; }
 named ValidatingAdmissionPolicyBinding crucible-lab-external-ips | grep -q 'validationActions: \[Deny\]' || { echo "missing: the externalIPs guard's binding"; exit 1; }
 if err=$(helm template t "$chart" $base --set hostedClusterLabs.enabled=true 2>&1 >/dev/null); then echo "hosted cluster labs need toolboxImage"; exit 1; fi
 grep -q 'hostedClusterLabs.enabled needs' <<<"$err" || { echo "hosted without toolboxImage failed, but not by the guard"; exit 1; }

@@ -212,7 +212,8 @@ rules:
 # holds, granted by the RoleBinding `lab` in its lab-<id> namespace only (never a ClusterRoleBinding), so it never reaches
 # past that namespace. The trainee's toolbox and the lab's charts run as it. Verbs are spelled out: a "*" on roles would
 # carry escalate and bind, and Kubernetes' escalation check (nobody grants what they don't hold) is the fence on roles.
-# Read only: quotas and limits (raising one would widen the fence), NetworkPolicies (policies add up: one more could
+# Read only: endpoints (hand-written ones behind a selectorless Service would steer the lab web proxy anywhere,
+# CVE-2021-25740), quotas and limits (raising one would widen the fence), NetworkPolicies (policies add up: one more could
 # open the lab's pods past lab-default-deny) and Ingresses (one could claim a hostname). Nothing in
 # gateway.networking.k8s.io or traefik.io, for the same reason.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -220,10 +221,10 @@ kind: ClusterRole
 metadata: { name: crucible-lab-namespace }
 rules:
   - apiGroups: [""]
-    resources: [pods, pods/log, pods/exec, pods/attach, pods/portforward, services, endpoints, configmaps, secrets, persistentvolumeclaims, serviceaccounts]
+    resources: [pods, pods/log, pods/exec, pods/attach, pods/portforward, services, configmaps, secrets, persistentvolumeclaims, serviceaccounts]
     verbs: [get, list, watch, create, update, patch, delete, deletecollection]
   - apiGroups: [""]
-    resources: [events, resourcequotas, limitranges]
+    resources: [endpoints, events, resourcequotas, limitranges]
     verbs: [get, list, watch]
   - apiGroups: [apps]
     resources: [deployments, deployments/scale, statefulsets, statefulsets/scale, replicasets, replicasets/scale, daemonsets]
@@ -340,6 +341,33 @@ kind: ValidatingAdmissionPolicyBinding
 metadata: { name: crucible-lab-external-ips }
 spec:
   policyName: crucible-lab-external-ips
+  validationActions: [Deny]
+---
+# Hosted cluster labs: Crucible runs a lab's checks and terminals in its pod `lab`, so in a lab-* namespace only Crucible
+# may create that pod or change it (its image, its containers, an ephemeral container, an owner that adopts it). A
+# namespace lab's trainee, who may write pods, could otherwise put a pod of their own in its place and forge the checks.
+# The kubelet's status updates go to pods/status and the scheduler's to pods/binding, which this doesn't match; nor
+# does deleting it, which only takes away the lab's own tools.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: crucible-lab-toolbox }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods, pods/ephemeralcontainers] }
+  matchConditions:
+    - name: lab-pod
+      expression: "request.namespace.startsWith('lab-') && object.metadata.name == 'lab'"
+  validations:
+    - expression: "request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:crucible'"
+      message: only Crucible may create or change a lab's pod lab
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: crucible-lab-toolbox }
+spec:
+  policyName: crucible-lab-toolbox
   validationActions: [Deny]
 {{- end }}
 {{- if .Values.awsLabs.enabled }}

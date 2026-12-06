@@ -38,8 +38,7 @@ a full set of virtual-cluster labs does not block them (and the reverse); their 
 Below the queue, **Labs on Crucible's cluster** lists every hosted lab running there: the lab, who runs it, its kind
 (*vCluster* or *Namespace*), what it reserves, and what it uses now (*not available* when the cluster has no metrics;
 *unknown* when the reservation can't be read). Only people who may approve hosted labs see it, and only on installs that
-offer Crucible's cluster. The room count in a
-request's size panel follows the request's kind: namespace labs against the namespace cap, the others against the hosted cap.
+offer Crucible's cluster. The room count in a request's size panel follows the request's kind: namespace labs against the namespace cap, the others against the hosted cap.
 
 You can't approve while labs are paused or the training's schedule window is closed.
 

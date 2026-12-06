@@ -43,8 +43,9 @@ Instead of the installer pod and the vCluster:
   `vcluster-installer` binding admits this shape too (subject: ServiceAccount `lab` in the same namespace; role:
   `crucible-lab-namespace`), nothing else.
 - **ClusterRole `crucible-lab-namespace`**, bound only per namespace, so it never reaches outside `lab-<id>`:
-  - core: `pods`, `pods/log`, `pods/exec`, `pods/attach`, `pods/portforward`, `services`, `endpoints`, `configmaps`,
-    `secrets`, `persistentvolumeclaims`, `serviceaccounts`: all verbs; `events`, `resourcequotas`, `limitranges`: read.
+  - core: `pods`, `pods/log`, `pods/exec`, `pods/attach`, `pods/portforward`, `services`, `configmaps`, `secrets`,
+    `persistentvolumeclaims`, `serviceaccounts`: all verbs; `endpoints`, `events`, `resourcequotas`, `limitranges`: read
+    (hand-written endpoints behind a selectorless Service would let a lab steer the web proxy anywhere, §2.3).
   - `apps` (deployments, statefulsets, replicasets, daemonsets and their `/scale`), `batch` (jobs, cronjobs),
     `autoscaling` (horizontalpodautoscalers), `policy` (poddisruptionbudgets), `coordination.k8s.io` (leases): all verbs.
   - `rbac.authorization.k8s.io` roles and rolebindings: all verbs (Kubernetes' escalation check still applies: nobody
@@ -176,7 +177,9 @@ keeps platform routing (the Gateway, owned by Crucible's chart) apart from per-l
 - **RBAC**: Crucible's service account may create, get and delete `httproutes` and `middlewares.traefik.io` in `lab-*`
   (the `crucible-labs-only` admission policy already confines it to `lab-*`).
 - **Admission** (new policy `crucible-lab-web`): in `lab-*`, an `HTTPRoute` or Traefik `Middleware` (and any
-  `Ingress`) may be created or changed only by Crucible's service account; an `HTTPRoute`'s hostnames must each end in
+  `Ingress`) may be created or changed only by Crucible's service account; in a namespace labelled
+  `crucible.io/lab-web`, `Endpoints` and `EndpointSlices` only by Kubernetes' endpoint, endpointslice and
+  endpointslice-mirroring controllers (so a lab can't point its route's Service at another lab or at Crucible); an `HTTPRoute`'s hostnames must each end in
   `-<id>.<domain>` for its own namespace `lab-<id>`, and its parentRef must be the Crucible Gateway. The vCluster
   values pin `sync.toHost.ingresses.enabled: false` (the chart's default today) so a vCluster never puts an Ingress on
   the host.

@@ -3,6 +3,7 @@ package labs
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"crucible/internal/apperr"
+	"crucible/internal/auth"
+	"crucible/internal/config"
 )
 
 type stubMetrics struct {
@@ -125,11 +128,24 @@ func TestHostedLabsList(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// a second team's lab: its leader sees only it, forge's leader only forge's, an admin all three
+	f.plat.Teams["ops"] = &config.Team{Name: "ops", Leaders: []string{"ops-lead@crucible.local"}, Programs: map[string]*config.Program{"ops-101": {}}}
+	ops := f.hostedRow(t, f.admin, "ops-mod", Ready)
+	if _, err := f.s.DB.Exec(ctx, `UPDATE lab_instances SET team = 'ops', training = 'ops-101' WHERE id = $1`, ops.ID); err != nil {
+		t.Fatal(err)
+	}
+	opsLead := &auth.User{Email: "ops-lead@crucible.local"}
+	if l, err := f.s.HostedLabs(ctx, opsLead); err != nil || len(l) != 1 || l[0].ID != ops.ID || l[0].Reserved != nil || l[0].Requested != nil {
+		t.Fatalf("ops leader (no quota: numbers unknown, row kept): %+v %v", l, err)
+	}
+	if l, err := f.s.HostedLabs(ctx, f.admin); err != nil || len(l) != 3 {
+		t.Fatalf("admin: %+v %v", l, err)
+	}
 	if _, err := f.s.HostedLabs(ctx, f.u); !errors.Is(err, apperr.Forbidden) {
 		t.Fatalf("a trainee: %v", err)
 	}
 	list, err := f.s.HostedLabs(ctx, f.leader)
-	if err != nil || len(list) != 2 {
+	if err != nil || len(list) != 2 || slices.ContainsFunc(list, func(h HostedLab) bool { return h.ID == ops.ID }) {
 		t.Fatalf("an approver: %+v %v", list, err)
 	}
 	if list[0].Isolation != vclusterIsolation || list[1].Isolation != namespaceIsolation || list[0].Reserved.CPU != "250m" ||

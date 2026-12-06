@@ -4,8 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"slices"
-	"strings"
+	"strconv"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -146,29 +145,46 @@ func (s *Service) usage(ctx context.Context, inst *Instance) *UsageView {
 	if e, ok := s.usageCache.Load(inst.ID); ok && s.Now().Sub(e.(usageEntry).at) < usageTTL {
 		return e.(usageEntry).v
 	}
-	capa, err := cl.capacity(ctx) // allocatable only; a failed read leaves the share at zero
+	alloc, err := s.allocatable(ctx, cl)
 	if err != nil {
-		s.Log.Warn("reading Crucible's cluster for a lab's share failed", "lab", inst.ID, "err", err)
+		s.Log.Warn("reading Crucible's cluster for a lab's share failed", "lab", inst.ID, "err", err) // share stays 0, so don't cache it
 	}
-	v, err := cl.Hosted.Kube.Usage(ctx, labNamespace(inst.ID), capa.Allocatable)
-	if err != nil {
-		s.Log.Warn("reading a lab's quota failed", "lab", inst.ID, "err", err)
+	v, qerr := cl.Hosted.Kube.Usage(ctx, labNamespace(inst.ID), alloc)
+	if qerr != nil {
+		s.Log.Warn("reading a lab's quota failed", "lab", inst.ID, "err", qerr)
 		return nil
 	}
 	v.Isolation = inst.ClusterIsolation
-	s.usageCache.Store(inst.ID, usageEntry{s.Now(), &v})
+	if err == nil {
+		s.usageCache.Store(inst.ID, usageEntry{s.Now(), &v})
+	}
 	return &v
+}
+
+// allocatable is the cluster's schedulable CPU and memory, the same for every lab: read at most once per usageTTL.
+func (s *Service) allocatable(ctx context.Context, cl ClusterLabRunner) (ResourcePair, error) {
+	s.allocMu.Lock()
+	defer s.allocMu.Unlock()
+	if !s.allocAt.IsZero() && s.Now().Sub(s.allocAt) < usageTTL {
+		return s.allocV, nil
+	}
+	capa, err := cl.capacity(ctx)
+	if err != nil {
+		return ResourcePair{}, err
+	}
+	s.allocV, s.allocAt = capa.Allocatable, s.Now()
+	return s.allocV, nil
 }
 
 // HostedLab is one row of the approver's list of labs on Crucible's cluster.
 type HostedLab struct {
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	User      string    `json:"user"`
-	Isolation string    `json:"isolation"`
-	Reserved  cpuMemory `json:"reserved"`
-	Requested cpuMemory `json:"requested"`
-	Live      *LivePair `json:"live"`
+	ID        string     `json:"id"`
+	Title     string     `json:"title"`
+	User      string     `json:"user"`
+	Isolation string     `json:"isolation"`
+	Reserved  *cpuMemory `json:"reserved"`  // null when the lab's quota can't be read: the numbers are unknown
+	Requested *cpuMemory `json:"requested"` // null likewise
+	Live      *LivePair  `json:"live"`
 }
 
 type cpuMemory struct {
@@ -184,12 +200,10 @@ func (s *Service) HostedLabs(ctx context.Context, u *auth.User) ([]HostedLab, er
 		return nil, err
 	}
 	c := rbac.Checker{P: st.Platform}
-	email := strings.ToLower(u.Email)
-	may := c.IsAdmin(email)
-	for _, t := range st.Platform.Teams {
-		may = may || slices.Contains(t.Leaders, email)
-		for _, p := range t.Programs {
-			may = may || slices.Contains(p.Roles.Approvers, email)
+	may := c.IsAdmin(u.Email) // the capacity view's check, over every training
+	for team, t := range st.Platform.Teams {
+		for training := range t.Programs {
+			may = may || c.MayApprove(u.Email, "", team, training, 0, false)
 		}
 	}
 	if !may {
@@ -208,19 +222,24 @@ func (s *Service) HostedLabs(ctx context.Context, u *auth.User) ([]HostedLab, er
 		if !c.MayApprove(u.Email, "", inst.Team, inst.Training, 0, false) {
 			continue
 		}
-		uv := s.usage(ctx, inst)
-		if uv == nil {
-			continue
+		row := HostedLab{ID: inst.ID, Title: s.labTitle(ctx, inst), Isolation: inst.ClusterIsolation}
+		if uv := s.usage(ctx, inst); uv != nil {
+			row.Isolation = uv.Isolation
+			row.Reserved = &cpuMemory{uv.Reserved.CPU, uv.Reserved.Memory}
+			row.Requested = &cpuMemory{uv.Requested.CPU, uv.Requested.Memory}
+			row.Live = uv.Live
 		}
 		email, name, err := s.requester(ctx, inst.UserID)
-		if err != nil {
-			return nil, err
+		switch {
+		case err != nil:
+			s.Log.Warn("reading a hosted lab's user failed", "lab", inst.ID, "err", err)
+			row.User = "user " + strconv.FormatInt(inst.UserID, 10)
+		case name != "":
+			row.User = name
+		default:
+			row.User = email
 		}
-		if name == "" {
-			name = email
-		}
-		out = append(out, HostedLab{ID: inst.ID, Title: s.labTitle(ctx, inst), User: name, Isolation: uv.Isolation,
-			Reserved: cpuMemory{uv.Reserved.CPU, uv.Reserved.Memory}, Requested: cpuMemory{uv.Requested.CPU, uv.Requested.Memory}, Live: uv.Live})
+		out = append(out, row)
 	}
 	return out, nil
 }

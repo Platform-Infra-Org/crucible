@@ -76,6 +76,9 @@ type Service struct {
 	inflight sync.Map   // lab ids with a slow (aws) destroy running in this process
 
 	usageCache sync.Map // lab id -> usageEntry (usage.go)
+	allocMu    sync.Mutex
+	allocAt    time.Time
+	allocV     ResourcePair
 
 	touchMu sync.Mutex
 	touched map[string]time.Time

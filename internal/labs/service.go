@@ -91,6 +91,9 @@ type Service struct {
 
 	meterMu   sync.Mutex
 	meteredAt map[string]time.Time // per aws lab: its last Meter in this process (one API replica); dropped by EndMeter
+
+	webKeysOnce sync.Once
+	webKeys     webKeys // lab web tokens and cookies (labweb.go): a random key per process
 }
 
 // setupLock serialises setup runs for one lab so concurrent opens/resets cannot run a scenario twice.
@@ -163,6 +166,7 @@ type View struct {
 	WokeAt           *time.Time         `json:"woke_at,omitempty"`
 	Log              []string           `json:"log,omitempty"`   // provisioning only: the lab's latest events (spec §8.3)
 	Usage            *UsageView         `json:"usage,omitempty"` // a ready hosted lab: what it reserves, has claimed and uses
+	Web              []WebView          `json:"web,omitempty"`   // a ready hosted lab with lab web on: its web UIs
 }
 
 type TaskDetail struct {
@@ -489,6 +493,7 @@ func (s *Service) view(ctx context.Context, inst *Instance) (*View, error) {
 		v.CanExtend = !inst.Extended && inst.MaxExtension > 0 && inst.LimitReason != "schedule" && inst.LimitReason != "budget"
 	}
 	v.Usage = s.usage(ctx, inst)
+	v.Web = s.webViews(inst, lab)
 	if inst.Runtime == "cluster" && inst.State == Ready {
 		v.Health = s.health(ctx, inst.ID)
 	}

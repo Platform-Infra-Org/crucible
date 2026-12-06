@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/tools/clientcmd"
 
 	"crucible/internal/agenthub"
@@ -281,6 +282,16 @@ func run(ctx context.Context) error {
 			return err
 		}
 		cr.CrucibleNamespace = env("CRUCIBLE_NAMESPACE", "crucible") // the chart sets the release namespace
+		if cr.Hosted.Web, err = labs.ParseLabWeb(public, os.Getenv("CRUCIBLE_LAB_WEB_DOMAIN"), os.Getenv("CRUCIBLE_LAB_WEB_AUTH_URL"),
+			os.Getenv("CRUCIBLE_LAB_WEB_GATEWAY"), os.Getenv("CRUCIBLE_LAB_WEB_PROXY_NAMESPACE")); err != nil {
+			return err
+		}
+		if cr.Hosted.Web.On() {
+			if cr.Hosted.Dynamic, err = dynamic.NewForConfig(kube.Config); err != nil {
+				return fmt.Errorf("lab web: %w", err)
+			}
+			slog.Info("lab web enabled: hosted labs' web UIs open under their own subdomains", "domain", cr.Hosted.Web.Domain, "gateway", cr.Hosted.Web.Gateway)
+		}
 	}
 	if cr != nil {
 		runners["cluster"], estimators["cluster"] = *cr, labs.FixedRates{} // free: the trainee's cluster, or Crucible's fixed node

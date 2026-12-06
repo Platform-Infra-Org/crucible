@@ -355,6 +355,7 @@ func TestClusterLabRules(t *testing.T) {
 		"web bad name":               {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: Up_per, service: s, port: 80}]\n", "")}, "cluster.web[0].name"},
 		"web bad service":            {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: a, service: 1s, port: 80}]\n", "")}, "cluster.web[0].service"},
 		"web port zero":              {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: a, service: s, port: 0}]\n", "")}, "cluster.web[0].port"},
+		"web vcluster long service":  {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: a, service: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, port: 80}]\n", "")}, "cluster.web[0].service: a vCluster lab's service names are at most 39 characters"},
 		"web port high":              {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: a, service: s, port: 65536}]\n", "")}, "cluster.web[0].port"},
 		"pods zero":                  {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 0}\n", "")}, "cluster.resources.pods"},
 		"pods 201":                   {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 201}\n", "")}, "cluster.resources.pods"},

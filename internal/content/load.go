@@ -1547,9 +1547,13 @@ var (
 	webService = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
+// MaxVClusterWebService is the longest service name a vCluster lab's web entry may use: vCluster syncs a Service to
+// the host as <service>-x-lab-<12-hex id>-x-vc and shortens a name past 63 characters with a hash.
+const MaxVClusterWebService = 63 - len("-x-lab-") - 12 - len("-x-vc")
+
 // labWeb checks cluster.web: at most 3 entries, unique DNS-label names of at most 15 characters (they sit in a
-// hostname), DNS-1035 service names, ports 1 to 65535.
-func (l *loader) labWeb(lf string, web []LabWeb) {
+// hostname), DNS-1035 service names (at most MaxVClusterWebService in a vCluster lab), ports 1 to 65535.
+func (l *loader) labWeb(lf string, web []LabWeb, vcluster bool) {
 	if len(web) > 3 {
 		l.add(lf, "cluster.web: %d entries; a lab may offer at most 3", len(web))
 	}
@@ -1564,6 +1568,8 @@ func (l *loader) labWeb(lf string, web []LabWeb) {
 		seen[w.Name] = true
 		if !webService.MatchString(w.Service) {
 			l.add(lf, "cluster.web[%d].service: %q must be a service name (lowercase letters, digits and dashes, starting with a letter)", i, w.Service)
+		} else if vcluster && len(w.Service) > MaxVClusterWebService {
+			l.add(lf, "cluster.web[%d].service: a vCluster lab's service names are at most %d characters (vCluster renames longer ones)", i, MaxVClusterWebService)
 		}
 		if w.Port < 1 || w.Port > 65535 {
 			l.add(lf, "cluster.web[%d].port: %d must be from 1 to 65535", i, w.Port)
@@ -1589,7 +1595,7 @@ func (l *loader) clusterLab(dir, lf string, lab *Lab) {
 		l.add(lf, "cluster.isolation: a namespace-only lab can't create cluster-wide resources: drop cluster_wide or use isolation: vcluster")
 	}
 	l.labResources(lf, lab.Cluster.Resources, lab.Cluster.NamespaceOnly())
-	l.labWeb(lf, lab.Cluster.Web)
+	l.labWeb(lf, lab.Cluster.Web, !lab.Cluster.NamespaceOnly())
 	seen := map[string]bool{}
 	var total time.Duration
 	defer func() {

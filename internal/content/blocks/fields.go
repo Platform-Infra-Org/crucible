@@ -76,7 +76,7 @@ var Fields = map[string]Field{
 	"ClusterLab.web":          {Description: "Up to 3 services of the lab to open in the browser (on Crucible's cluster only): name, service and port."},
 
 	"LabWeb.name":    {Required: true, Description: "The link's name: a lowercase DNS label of at most 15 characters, unique in the lab."},
-	"LabWeb.service": {Required: true, Description: "The Kubernetes Service in the lab's namespace to open."},
+	"LabWeb.service": {Required: true, Description: "The Kubernetes Service in the lab's namespace to open; at most 39 characters in a vCluster lab."},
 	"LabWeb.port":    {Required: true, Min: num(1), Description: "The Service's port, 1 to 65535."},
 
 	"ClusterChart.name":    {Required: true, Description: "The release name: lowercase letters, digits and dashes, at most 53 characters. Ready checks name it."},

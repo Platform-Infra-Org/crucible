@@ -9,11 +9,15 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/tools/remotecommand"
 
 	ap "crucible/internal/agentproto"
@@ -27,6 +31,9 @@ import (
 type HostedClusterRunner struct {
 	Kube    *ClusterRunner
 	Toolbox string // CRUCIBLE_TOOLBOX_IMAGE
+	// Web is lab web's configuration (off when zero); Dynamic creates its routes and middleware, set when Web is on.
+	Web     LabWebConfig
+	Dynamic dynamic.Interface
 }
 
 var _ Runner = (*HostedClusterRunner)(nil)
@@ -74,7 +81,11 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 		return nil
 	}
 	mo := metav1.CreateOptions{}
+	web := h.Web.On() && len(lab.Cluster.Web) > 0
 	fence := func(f labFence) []step {
+		if web {
+			f.Namespace.Labels[labWebLabel] = "true" // the Gateway admits this namespace's routes
+		}
 		return []step{
 			{"namespace " + ns, func() error { _, err := core.Namespaces().Create(ctx, f.Namespace, mo); return err }},
 			{"resource quota " + f.Quota.Name, func() error { _, err := core.ResourceQuotas(ns).Create(ctx, f.Quota, mo); return err }},
@@ -158,7 +169,25 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 			return fmt.Errorf("installing chart %s: %w: %s", ch.Name, err, tailOf(out))
 		}
 	}
-	return nil
+	if !web {
+		return nil
+	}
+	// The lab's web UIs, once their Services exist: the policy and the auth middleware before any route uses them.
+	routes, mw, np := labWebObjects(h.Web, inst.ID, lab.Cluster.Web, !namespaceOnly)
+	dyn := func(gvr schema.GroupVersionResource, o *unstructured.Unstructured) step {
+		return step{strings.ToLower(o.GetKind()) + " " + o.GetName(), func() error {
+			_, err := h.Dynamic.Resource(gvr).Namespace(ns).Create(ctx, o, mo)
+			return err
+		}}
+	}
+	steps := []step{{"network policy " + np.Name, func() error {
+		_, err := cs.NetworkingV1().NetworkPolicies(ns).Create(ctx, np, mo)
+		return err
+	}}, dyn(middlewareGVR, mw)}
+	for _, r := range routes {
+		steps = append(steps, dyn(httpRouteGVR, r))
+	}
+	return create(steps...)
 }
 
 var errNoAPIAddress = errors.New("hosted cluster labs: cannot read the Kubernetes API address")

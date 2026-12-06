@@ -117,7 +117,8 @@ toolbox and checks run on Crucible's side, and ending the lab deletes the virtua
       - {name: shop, service: shop, port: 8080}   # name: lowercase DNS label, at most 15 characters, unique
   ```
 
-  `service` is the Service's name in the lab's namespace and `port` is from 1 to 65535.
+  `service` is the Service's name in the lab's namespace (at most 39 characters in a vCluster lab) and `port` is from
+  1 to 65535.
 - **A few at a time.** Only a set number of labs (3 unless the install changes it) run on Crucible's cluster at once.
   Past that, a start is refused with *Crucible's cluster is full right now (3 labs running). Try again later, or pick
   a cluster of your own.* A lab with `isolation: namespace` has its own, higher cap (8 unless the install changes it)

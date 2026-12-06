@@ -64,7 +64,8 @@ Instead of the installer pod and the vCluster:
   message, which the lab's error shows.
 - **Admission, for both kinds** (the trainee here holds pod and service writes): a Service in `lab-*` may not set
   `spec.externalIPs` (policy `crucible-lab-external-ips`: kube-proxy would capture that address for every pod on the
-  node, CVE-2020-8554); the toolbox pod `lab` may be created or changed only by Crucible's service account (Crucible
+  node, CVE-2020-8554) nor be of `type: ExternalName` (same policy: as a lab web route's backend it would turn Traefik
+  into a proxy to any name); the toolbox pod `lab` may be created or changed only by Crucible's service account (Crucible
   runs checks in it, so a trainee's own pod named `lab` would forge results).
 - Ending the lab deletes the namespace, as today.
 

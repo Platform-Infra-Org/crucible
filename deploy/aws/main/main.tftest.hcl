@@ -792,3 +792,61 @@ run "lab_web_domain_is_a_domain" {
   }
   expect_failures = [var.lab_web_domain]
 }
+
+run "lab_web_domain_labels_are_dns_labels" {
+  command = plan
+  variables {
+    lab_web_domain = "lab..localhost"
+  }
+  expect_failures = [var.lab_web_domain]
+}
+
+run "lab_web_domain_label_cannot_start_with_a_hyphen" {
+  command = plan
+  variables {
+    lab_web_domain = "lab.-localhost"
+  }
+  expect_failures = [var.lab_web_domain]
+}
+
+run "lab_web_domain_takes_a_port" {
+  command = plan
+  variables {
+    access         = "ssm"
+    public_url     = "http://localhost:18080"
+    subnet_id      = "subnet-0fa66f46aa023ab6e"
+    domain         = ""
+    acme_email     = ""
+    lab_web_domain = "a-1.lab.localhost:18081"
+  }
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).labWeb.domain == "a-1.lab.localhost:18081"
+    error_message = "a multi-label domain with a port is a valid lab_web_domain"
+  }
+}
+
+run "deploy_waits_for_the_gateway_crd_with_lab_web" {
+  command = plan
+  variables {
+    access     = "ssm"
+    public_url = "http://localhost:18080"
+    subnet_id  = "subnet-0fa66f46aa023ab6e"
+    domain     = ""
+    acme_email = ""
+  }
+
+  assert {
+    condition     = strcontains(aws_instance.node.user_data, "kubectl wait --for=condition=established crd/gateways.gateway.networking.k8s.io")
+    error_message = "lab web: deploy.sh waits for k3s to install the Gateway CRD before the Helm install renders a Gateway"
+  }
+}
+
+run "deploy_does_not_wait_for_the_gateway_crd_without_lab_web" {
+  command = plan
+
+  assert {
+    condition     = !strcontains(aws_instance.node.user_data, "crd/gateways.gateway.networking.k8s.io")
+    error_message = "without lab web, deploy.sh doesn't wait for a CRD nothing uses"
+  }
+}

@@ -293,7 +293,8 @@ named ValidatingAdmissionPolicyBinding crucible-lab-control-label | grep -q 'val
 # No lab Service may carry externalIPs (kube-proxy would capture that traffic node-wide), whoever writes it.
 xip=$(named ValidatingAdmissionPolicy crucible-lab-external-ips)
 for want in 'operations: \[CREATE, UPDATE\], resources: \[services\]' "request.namespace.startsWith('lab-')" \
-  "!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0"; do
+  "!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0" \
+  "!has(object.spec.type) || object.spec.type != 'ExternalName'"; do
   grep -q -- "$want" <<<"$xip" || { echo "crucible-lab-external-ips: missing $want"; exit 1; }
 done
 grep -q 'crucible-api-only' <<<"$xip" && { echo "the externalIPs guard applies to everyone"; exit 1; }
@@ -318,6 +319,7 @@ helm template t "$chart" $base --set hostedClusterLabs.enabled=true --set cluste
 # hosted cluster labs; then the Gateway, the API's four settings, route and middleware rights, and three guards.
 lw='CRUCIBLE_LAB_WEB_|kind: Gateway$|httproutes|middlewares|crucible-lab-web|crucible.io/lab-web'
 if grep -qE "$lw" <<<"$out$hout"; then echo "lab web must be opt-in (labWeb.domain)"; exit 1; fi
+helm template t "$chart" $hosted --set labWeb.domain=a-1.Lab.localhost:8080 >/dev/null || { echo "labWeb.domain a-1.Lab.localhost:8080 must render"; exit 1; }
 if grep -qE "$lw" <<<"$(helm template t "$chart" $base --set labWeb.domain=lab.localhost)"; then echo "lab web needs hosted cluster labs"; exit 1; fi
 web="$hosted --set labWeb.domain=lab.localhost:18081"
 wout=$(helm template t "$chart" $web)
@@ -333,7 +335,7 @@ for want in 'kind: Gateway$' 'name: crucible-labs' 'gatewayClassName: traefik' '
   'hostname: "\*.lab.localhost"$' 'kind: HTTPRoute' 'from: Selector' 'matchLabels: { crucible.io/lab-web: "true" }'; do
   grep -q -- "$want" <<<"$gw" || { echo "lab web Gateway: missing $want"; exit 1; }
 done
-for bad in 'lab.localhost/x' "lab'localhost" 'lab.localhost:'; do
+for bad in 'lab.localhost/x' "lab'localhost" 'lab.localhost:' 'lab..localhost' 'lab.-localhost' 'lab-.localhost' '.lab.localhost'; do
   if helm template t "$chart" $hosted --set labWeb.domain="$bad" >/dev/null 2>&1; then echo "labWeb.domain $bad must fail"; exit 1; fi
 done
 hrbac=$(helm template t "$chart" $web --show-only templates/rbac.yaml)   # named reads hrbac

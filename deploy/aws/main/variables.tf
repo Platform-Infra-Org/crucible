@@ -249,7 +249,7 @@ variable "lab_web_domain" {
   default     = "lab.localhost"
   description = "The parent domain of lab web UIs. Browsers send *.localhost to the loopback address, so through `crucible aws connect` a UI is http://<name>-<id>.lab.localhost:<port>/."
   validation {
-    condition     = can(regex("^[a-z0-9]([-.a-z0-9]*[a-z0-9])?(:[0-9]+)?$", var.lab_web_domain))
+    condition     = can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*(:[0-9]+)?$", var.lab_web_domain))
     error_message = "lab_web_domain is a lower-case domain name, optionally with :port, such as lab.localhost"
   }
 }

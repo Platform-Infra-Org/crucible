@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 
 	ap "crucible/internal/agentproto"
 	"crucible/internal/apperr"
@@ -159,8 +160,11 @@ func (c ClusterLabRunner) ProvisionLab(ctx context.Context, inst *Instance, lab 
 	if c.Hosted == nil {
 		return errHostedGone
 	}
-	// checked at start too; again here, as an approved lab's room may have gone while it waited
-	// ponytail: two labs starting at the same moment can both pass; the cap on hosted labs is the hard stop
+	// checked at start too; again here, as an approved lab's room may have gone while it waited. The room is read and
+	// the reservation taken one lab at a time (spec 2026-12-06 §1.3).
+	reserveMu.Lock()
+	reserved := sync.OnceFunc(reserveMu.Unlock)
+	defer reserved()
 	why, err := c.room(ctx, lab)
 	if err != nil {
 		why = roomUnreadMsg // the lab's error is shown as is: no kind suffix
@@ -168,8 +172,12 @@ func (c ClusterLabRunner) ProvisionLab(ctx context.Context, inst *Instance, lab 
 	if why != "" {
 		return errors.New(why)
 	}
-	return c.Hosted.ProvisionLab(ctx, inst, lab)
+	return c.Hosted.provisionLab(ctx, inst, lab, reserved)
 }
+
+// reserveMu is held from reading the room until the lab's lab-quota exists, so two labs starting together never both
+// count the same free room. ponytail: one process-wide lock (one replica); hold it in the database if that changes.
+var reserveMu sync.Mutex
 
 func (c ClusterLabRunner) Provision(ctx context.Context, inst *Instance, bundle []byte, compose string) error {
 	return c.Agent.Provision(ctx, inst, bundle, compose) // refuses: cluster labs provision through ProvisionLab

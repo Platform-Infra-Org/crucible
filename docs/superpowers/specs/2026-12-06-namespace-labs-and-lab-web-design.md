@@ -83,7 +83,9 @@ counts every `lab-*` quota when it reads the room (hosted spec §9), so the two 
   spec §9).
 - **The ceiling** (`hostedClusterLabs.maxLab`) applies to both kinds.
 - **Fit**: a start (and the provision after an approval) is refused when the lab's reservation is more than the cluster
-  has free, the same check for both kinds.
+  has free, the same check for both kinds. Reservations are taken one at a time: the provision holds a process-wide
+  lock (one replica) from reading the room until its `lab-quota` exists (or it fails before then), so two labs
+  starting together never both count the same free room.
 - **Caps**: vCluster labs keep `hostedClusterLabs.maxLabs` (default 3: each runs its own API server). Namespace labs get
   their own `hostedClusterLabs.maxNamespaceLabs` (`CRUCIBLE_HOSTED_CLUSTER_MAX_NAMESPACE_LABS`, Terraform
   `hosted_cluster_max_namespace_labs`), default `8`. Both are counted under the same advisory lock as today, each
@@ -206,8 +208,10 @@ DNS and a wildcard certificate exist, which this spec leaves out).
 1. The lab page shows *Open Argo CD* (`<name>`) beside the terminal for a ready hosted lab. It calls
    `POST /api/labs/{id}/web/{name}` (same-origin, the caller may see the lab page), which returns
    `{"url": "<address>/_crucible/enter?t=<token>"}`, and opens it in a new tab.
-2. The token is an HMAC-SHA256 over lab id, web name, user id and an expiry 60 s out, keyed by a random key the server
-   makes at start (one replica; a restart only means clicking *Open* again).
+2. The token is an HMAC-SHA256 over lab id, web name, user id, an expiry 60 s out and a random nonce, keyed by a random
+   key the server makes at start (one replica; a restart only means clicking *Open* again). It is single-use: once the
+   enter path accepts it, the same token is refused (an in-memory set of spent tokens, each dropped once it has
+   expired). Until then it is a bearer link: whoever opens it first gets in as its user.
 3. Traefik calls the auth URL for every request to the UI with `X-Forwarded-Host`, `X-Forwarded-Uri`,
    `X-Forwarded-Method` and the browser's cookies. `GET /api/lab-web/auth`:
    - host not `<name>-<id>.<domain>`, no such lab, not ready, or no such web entry: `404`;
@@ -228,7 +232,7 @@ DNS and a wildcard certificate exist, which this spec leaves out).
   (including the cap race under the lock); namespace objects (role binding shape, toolbox SA/kubeconfig/control label,
   no installer); usage view from a quota and metrics (metrics absent → `live: null`); web objects (route hostnames,
   vCluster backend name, middleware, network policy, namespace label); token and cookie (expiry, wrong host, wrong
-  lab, tampered); auth handler outcomes (404/302/200/401, revoked access); Helm (`maxNamespaceLabs < 1` fails, Gateway
+  lab, tampered, single use); auth handler outcomes (404/302/200/401, revoked access); Helm (`maxNamespaceLabs < 1` fails, Gateway
   rendered only with a domain, RBAC and admission); Terraform (HelmChartConfig written with lab web on).
 - **Kind** (`make cluster-check`, build tag `cluster`): Traefik chart 34.2.0 / image 3.3.6 with the Gateway provider and
   metrics-server installed; the chart's Gateway reaches `Programmed`; Crucible's Service is a selectorless Service whose
@@ -265,5 +269,5 @@ DNS and a wildcard certificate exist, which this spec leaves out).
 | Visibility | reserved, requested, live and cluster share on the lab page; a table of hosted labs for approvers |
 | Routing | Gateway API on Traefik with an ExtensionRef forwardAuth Middleware; one Gateway, a route per web entry |
 | Origin | one subdomain per web entry under `CRUCIBLE_LAB_WEB_DOMAIN`, same tunnel |
-| Auth | 60 s token → host-only cookie, every request re-checked against the lab page's permission |
+| Auth | 60 s single-use token → host-only cookie, every request re-checked against the lab page's permission |
 | Out of scope | public installs (wildcard DNS and certificate), UIs on the trainee's own cluster, autoscaling nodes, more API replicas |

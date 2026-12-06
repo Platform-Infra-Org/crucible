@@ -50,6 +50,11 @@ func (h *HostedClusterRunner) Provision(context.Context, *Instance, []byte, stri
 // account), starts the toolbox, then unpacks the bundle there and installs the lab's charts. Run once per lab: a
 // failure ends the lab.
 func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, lab *content.Lab) error {
+	return h.provisionLab(ctx, inst, lab, func() {})
+}
+
+// provisionLab calls reserved once the lab's lab-quota exists: from then on the room counts its reservation.
+func (h *HostedClusterRunner) provisionLab(ctx context.Context, inst *Instance, lab *content.Lab, reserved func()) error {
 	if !validLabID(inst.ID) || lab.Cluster == nil {
 		return errors.New("invalid lab id or not a cluster lab")
 	}
@@ -89,6 +94,7 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 		return []step{
 			{"namespace " + ns, func() error { _, err := core.Namespaces().Create(ctx, f.Namespace, mo); return err }},
 			{"resource quota " + f.Quota.Name, func() error { _, err := core.ResourceQuotas(ns).Create(ctx, f.Quota, mo); return err }},
+			{"reservation", func() error { reserved(); return nil }},
 			{"resource quota " + f.Reserved.Name, func() error { _, err := core.ResourceQuotas(ns).Create(ctx, f.Reserved, mo); return err }},
 			{"limit range " + f.Limits.Name, func() error { _, err := core.LimitRanges(ns).Create(ctx, f.Limits, mo); return err }},
 			{"network policy " + f.Network.Name, func() error {

@@ -1485,9 +1485,14 @@ const MaxChartTimeouts = 12 * time.Minute
 
 // labResources checks cluster.resources: valid, positive quantities, cpu, memory and pods at least the floor
 // (MinLabResources, MinLabPods), requests within limits, pods at most MaxLabPods.
-func (l *loader) labResources(lf string, r *LabResources) {
+func (l *loader) labResources(lf string, r *LabResources, nsOnly bool) {
 	if r == nil {
 		return
+	}
+	defaults, _ := DefaultsFor(nsOnly)
+	minRes, minPods, what := MinLabResources, MinLabPods, "what the lab's virtual cluster and toolbox need"
+	if nsOnly {
+		minRes, minPods, what = MinNamespaceLabResources, MinNamespaceLabPods, "what the lab's toolbox needs"
 	}
 	qty := map[string]resource.Quantity{}
 	for _, f := range []struct{ name, v string }{{"cpu", r.CPU}, {"memory", r.Memory}, {"cpu_limit", r.CPULimit}, {"memory_limit", r.MemoryLimit}, {"storage", r.Storage}} {
@@ -1506,13 +1511,13 @@ func (l *loader) labResources(lf string, r *LabResources) {
 	}
 	// The vCluster, its CoreDNS and the toolbox need this much of any lab.
 	for _, name := range []string{"cpu", "memory"} {
-		if q, ok := qty[name]; ok && q.Cmp(resource.MustParse(MinLabResources[name])) < 0 {
-			l.add(lf, "cluster.resources.%s: %s is less than %s, what the lab's virtual cluster and toolbox need", name, q.String(), MinLabResources[name])
+		if q, ok := qty[name]; ok && q.Cmp(resource.MustParse(minRes[name])) < 0 {
+			l.add(lf, "cluster.resources.%s: %s is less than %s, %s", name, q.String(), minRes[name], what)
 		}
 	}
 	// A side left out counts at its default, so {memory: 10Gi} is checked against the default 8Gi limit.
 	for _, p := range [][2]string{{"cpu", "cpu_limit"}, {"memory", "memory_limit"}} {
-		req, lim := resource.MustParse(DefaultLabResources[p[0]]), resource.MustParse(DefaultLabResources[p[1]])
+		req, lim := resource.MustParse(defaults[p[0]]), resource.MustParse(defaults[p[1]])
 		bad := false
 		if q, ok := qty[p[0]]; ok {
 			req = q
@@ -1530,10 +1535,39 @@ func (l *loader) labResources(lf string, r *LabResources) {
 	}
 	switch {
 	case r.Pods == nil:
-	case *r.Pods < MinLabPods:
-		l.add(lf, "cluster.resources.pods: %d is less than %d, what the lab's virtual cluster and toolbox need", *r.Pods, MinLabPods)
+	case *r.Pods < minPods:
+		l.add(lf, "cluster.resources.pods: %d is less than %d, %s", *r.Pods, minPods, what)
 	case *r.Pods > MaxLabPods:
-		l.add(lf, "cluster.resources.pods: %d must be from %d to %d", *r.Pods, MinLabPods, MaxLabPods)
+		l.add(lf, "cluster.resources.pods: %d must be from %d to %d", *r.Pods, minPods, MaxLabPods)
+	}
+}
+
+var (
+	webName    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,13}[a-z0-9])?$`)
+	webService = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+)
+
+// labWeb checks cluster.web: at most 3 entries, unique DNS-label names of at most 15 characters (they sit in a
+// hostname), DNS-1035 service names, ports 1 to 65535.
+func (l *loader) labWeb(lf string, web []LabWeb) {
+	if len(web) > 3 {
+		l.add(lf, "cluster.web: %d entries; a lab may offer at most 3", len(web))
+	}
+	seen := map[string]bool{}
+	for i, w := range web {
+		if !webName.MatchString(w.Name) {
+			l.add(lf, "cluster.web[%d].name: %q must be a lowercase DNS label of at most 15 characters", i, w.Name)
+		}
+		if seen[w.Name] {
+			l.add(lf, "cluster.web[%d].name: duplicate name %q", i, w.Name)
+		}
+		seen[w.Name] = true
+		if !webService.MatchString(w.Service) {
+			l.add(lf, "cluster.web[%d].service: %q must be a service name (lowercase letters, digits and dashes, starting with a letter)", i, w.Service)
+		}
+		if w.Port < 1 || w.Port > 65535 {
+			l.add(lf, "cluster.web[%d].port: %d must be from 1 to 65535", i, w.Port)
+		}
 	}
 }
 
@@ -1546,7 +1580,16 @@ func (l *loader) clusterLab(dir, lf string, lab *Lab) {
 		l.add(lf, "cluster labs now install Helm charts: add cluster.charts (compose files are for laptop labs)")
 		return
 	}
-	l.labResources(lf, lab.Cluster.Resources)
+	switch lab.Cluster.Isolation {
+	case "", "vcluster", "namespace":
+	default:
+		l.add(lf, "cluster.isolation: %q must be vcluster or namespace", lab.Cluster.Isolation)
+	}
+	if lab.Cluster.NamespaceOnly() && lab.Cluster.ClusterWide {
+		l.add(lf, "cluster.isolation: a namespace-only lab can't create cluster-wide resources: drop cluster_wide or use isolation: vcluster")
+	}
+	l.labResources(lf, lab.Cluster.Resources, lab.Cluster.NamespaceOnly())
+	l.labWeb(lf, lab.Cluster.Web)
 	seen := map[string]bool{}
 	var total time.Duration
 	defer func() {

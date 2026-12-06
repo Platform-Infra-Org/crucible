@@ -98,6 +98,24 @@ toolbox and checks run on Crucible's side, and ending the lab deletes the virtua
   install changes it) is refused, naming the value: *This lab asks for 12Gi of memory; Crucible's cluster allows at
   most 8Gi per lab. Tell the training's editors.* A lab whose CPU and memory don't fit what the cluster has free right
   now is refused too, at start and again when an approved lab starts.
+- **Namespace only.** Set `cluster.isolation: namespace` and the charts install straight into the lab's namespace on
+  Crucible's cluster, with no virtual cluster. The default, `vcluster`, is unchanged. Choose `namespace` for a lab
+  that needs only its own namespace (a chart, a few pods, `kubectl` on what it made): it starts faster and asks for
+  less. The trainee has rights in that namespace only, so they can't create namespaces, read nodes, or create
+  cluster-wide resources, and `crucible lint` refuses `cluster_wide: true` with it. A lab that asks the trainee to do
+  any of those needs `vcluster`. Its defaults are 250m CPU, 512Mi, limits of 2 CPUs and 2Gi, 5Gi of storage and 10
+  pods; the least `crucible lint` accepts is 100m CPU, 128Mi and 2 pods (what the lab's toolbox needs). Any request
+  above the default waits for an approver, as for a vCluster lab.
+- **Open a service in the browser.** Add up to 3 `web` entries to offer a Service to the trainee (on Crucible's
+  cluster only; labs on the trainee's own cluster ignore them):
+
+  ```yaml
+  cluster:
+    web:
+      - {name: shop, service: shop, port: 8080}   # name: lowercase DNS label, at most 15 characters, unique
+  ```
+
+  `service` is the Service's name in the lab's namespace and `port` is from 1 to 65535.
 - **A few at a time.** Only a set number of labs (3 unless the install changes it) run on Crucible's cluster at once.
   Past that, a start is refused with *Crucible's cluster is full right now (3 labs running). Try again later, or pick
   a cluster of your own.* A class that runs a hosted lab together should plan for it, or use their own clusters.

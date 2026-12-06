@@ -71,6 +71,13 @@ var Fields = map[string]Field{
 
 	"ClusterLab.charts":       {Required: true, Description: "The charts to install, in order. Each becomes a Helm release in the lab's namespace."},
 	"ClusterLab.cluster_wide": {Description: "Allow the charts to create cluster-wide resources (CRDs, ClusterRoles, Namespaces and the like). Default: refused."},
+	"ClusterLab.resources":    {Description: "On Crucible's cluster only: how much room the lab gets (cpu, memory, cpu_limit, memory_limit, storage, pods). Anything left out takes the default for the lab's isolation."},
+	"ClusterLab.isolation":    {Enum: []string{"vcluster", "namespace"}, Default: "vcluster", Description: "vcluster: each hosted lab gets a virtual cluster. namespace: the charts install straight into the lab's namespace on Crucible's cluster, with smaller defaults; no cluster-wide resources."},
+	"ClusterLab.web":          {Description: "Up to 3 services of the lab to open in the browser (on Crucible's cluster only): name, service and port."},
+
+	"LabWeb.name":    {Required: true, Description: "The link's name: a lowercase DNS label of at most 15 characters, unique in the lab."},
+	"LabWeb.service": {Required: true, Description: "The Kubernetes Service in the lab's namespace to open."},
+	"LabWeb.port":    {Required: true, Min: num(1), Description: "The Service's port, 1 to 65535."},
 
 	"ClusterChart.name":    {Required: true, Description: "The release name: lowercase letters, digits and dashes, at most 53 characters. Ready checks name it."},
 	"ClusterChart.path":    {Required: true, Description: "The chart folder, relative to the lab folder; it needs a Chart.yaml."},

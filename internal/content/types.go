@@ -191,6 +191,37 @@ type ClusterLab struct {
 	Charts      []ClusterChart `yaml:"charts"`
 	ClusterWide bool           `yaml:"cluster_wide"`
 	Resources   *LabResources  `yaml:"resources"`
+	// Isolation is "" or "vcluster" (a virtual cluster per lab) or "namespace" (the lab's namespace on Crucible's cluster).
+	Isolation string   `yaml:"isolation"`
+	Web       []LabWeb `yaml:"web"`
+}
+
+// LabWeb offers one of the lab's services to the trainee's browser on Crucible's cluster.
+type LabWeb struct {
+	Name    string `yaml:"name"`
+	Service string `yaml:"service"`
+	Port    int    `yaml:"port"`
+}
+
+// NamespaceOnly reports whether the lab runs straight in its namespace, with no virtual cluster.
+func (c *ClusterLab) NamespaceOnly() bool { return c != nil && c.Isolation == "namespace" }
+
+// Namespace-only labs (spec 2026-12-06 §1.3): smaller defaults and floor, since there is no virtual cluster to feed.
+var DefaultNamespaceLabResources = map[string]string{"cpu": "250m", "memory": "512Mi", "cpu_limit": "2", "memory_limit": "2Gi", "storage": "5Gi"}
+
+// DefaultNamespaceLabPods is the pod count of a namespace lab that sets none.
+const DefaultNamespaceLabPods = 10
+
+var MinNamespaceLabResources = map[string]string{"cpu": "100m", "memory": "128Mi"}
+
+const MinNamespaceLabPods = 2
+
+// DefaultsFor returns the default sizes and pod count for a lab of the given kind.
+func DefaultsFor(namespaceOnly bool) (map[string]string, int) {
+	if namespaceOnly {
+		return DefaultNamespaceLabResources, DefaultNamespaceLabPods
+	}
+	return DefaultLabResources, DefaultLabPods
 }
 
 // LabResources sizes a hosted cluster lab (spec 2026-12-01 §9). Anything left out takes the default. Pods is a pointer

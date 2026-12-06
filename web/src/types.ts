@@ -53,6 +53,7 @@ export type LabView = {
   can_extend: boolean; extension_pending: boolean; self_reported: boolean; lab_review?: Feedback; complete: boolean; score: number; max_score: number
   estimate_usd: number; tier: Tier; over_cap: boolean; escalate_at?: string; decided_by?: string; decision_note?: string
   log?: string[]; cluster_context?: string; health?: Health; cap_reason?: '' | 'team' | 'account'; usage?: LabUsage
+  web?: { name: string }[] // web apps the lab declares; each opens in its own tab
 }
 export type TaskDetail = TaskView & { instructions: string; hints: string[] | null; setup_error?: string }
 export type CheckResult = { passed: boolean; output: string; timed_out: boolean; awarded: number; lab: LabView }

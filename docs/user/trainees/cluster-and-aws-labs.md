@@ -118,3 +118,13 @@ cluster of your own); or *Too big for Crucible's cluster* (the button stays off:
 a cluster of your own). Under it, one row per value: what the lab asks for beside the most one lab may have, with
 *Over the limit* on any value past it. Pick a cluster of your own and the panel goes: the size only counts on
 Crucible's cluster. Only approvers also see the cluster's room.
+
+## Opening a lab's web app
+
+Some labs run a web app, such as a dashboard, inside your lab. While the lab is running, its page shows an **Open**
+button named after the app (*Open argocd*). It opens the app in a new tab. The address is made for you alone: it works
+only in your browser, and sharing the link does not let anyone else in.
+
+If the tab does not load, check that `crucible aws connect` is still running if your install is reached that way (the
+app is reached through the same tunnel). If the tab says the link ran out, close it and press the button again on the
+lab page. The button only shows while the lab is running.

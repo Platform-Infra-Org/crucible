@@ -22,6 +22,7 @@ import { Loader } from '../components/Loader'
 import { Markdown } from '../components/Markdown'
 import { SparkBurst } from '../components/SparkBurst'
 import { Terminal } from '../components/Terminal'
+import { openLabWeb } from '../lib/labWeb'
 import { closeTab, initialTabs, openTab } from '../lib/terminals'
 import { Timer } from '../components/Timer'
 
@@ -370,6 +371,11 @@ export function LabWorkspace({ lab, setLab, title, back }: { lab: LabView; setLa
       toast((e as Error).message)
     }
   }
+  const openWeb = (name: string) => openLabWeb(lab.id, name, {
+    post: (path) => api<{ url: string }>(path, { method: 'POST', json: {} }),
+    open: () => window.open('', '_blank'),
+    fail: toast,
+  })
   const openConsole = async () => {
     const tab = window.open('', '_blank') // opened in the click, so the browser doesn't block it
     try {
@@ -438,6 +444,9 @@ export function LabWorkspace({ lab, setLab, title, back }: { lab: LabView; setLa
         {lab.runtime === 'aws' && lab.state === 'ready' && (
           <button className="ghost" onClick={openConsole} title="Opens the AWS console for this lab's resources, in a new tab">AWS console</button>
         )}
+        {lab.state === 'ready' && lab.web?.map((w) => (
+          <button key={w.name} className="ghost" onClick={() => openWeb(w.name)} title={`Opens ${w.name} in a new tab. It works only for you.`}>Open {w.name}</button>
+        ))}
         <button className="ghost" onClick={end}>End lab</button>
       </header>
       <div>

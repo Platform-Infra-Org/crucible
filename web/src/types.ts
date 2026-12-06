@@ -52,7 +52,7 @@ export type LabView = {
   limit_reason?: string; end_reason?: string; idle_deadline?: string; idle_warning_s: number; idle_timeout_s: number
   can_extend: boolean; extension_pending: boolean; self_reported: boolean; lab_review?: Feedback; complete: boolean; score: number; max_score: number
   estimate_usd: number; tier: Tier; over_cap: boolean; escalate_at?: string; decided_by?: string; decision_note?: string
-  log?: string[]; cluster_context?: string; health?: Health; cap_reason?: '' | 'team' | 'account'
+  log?: string[]; cluster_context?: string; health?: Health; cap_reason?: '' | 'team' | 'account'; usage?: LabUsage
 }
 export type TaskDetail = TaskView & { instructions: string; hints: string[] | null; setup_error?: string }
 export type CheckResult = { passed: boolean; output: string; timed_out: boolean; awarded: number; lab: LabView }
@@ -81,8 +81,9 @@ export type Approval = {
 /** Kubernetes quantity strings ("1500m", "3Gi"). */
 export type ResourcesView = { cpu: string; memory: string; cpu_limit: string; memory_limit: string; storage: string; pods: string }
 export type ResourcePair = { cpu_milli: number; memory_bytes: number }
-export type Capacity = { allocatable: ResourcePair; labs: ResourcePair; crucible: ResourcePair; system: ResourcePair; free: ResourcePair; hosted_running: number; hosted_max: number }
-export type CapacityView = { requested: ResourcesView; ceiling: ResourcesView; cluster?: Capacity; fits: boolean; above_default: boolean; over_ceiling: boolean }
+export type Capacity = { allocatable: ResourcePair; labs: ResourcePair; crucible: ResourcePair; system: ResourcePair; free: ResourcePair; hosted_running: number; hosted_max: number; namespace_running: number; namespace_max: number }
+export type Isolation = 'vcluster' | 'namespace'
+export type CapacityView = { isolation: Isolation; requested: ResourcesView; ceiling: ResourcesView; cluster?: Capacity; fits: boolean; above_default: boolean; over_ceiling: boolean }
 export type KillSwitch = { enabled: boolean; changed_by?: string; changed_at?: string }
 export type AuditEntry = { at: string; actor: string; action: string; target: string; detail: Record<string, unknown>; commit_sha?: string }
 export type TrainingStatus = { id: string; repo: string; ref: string; path: string; head: string; problems: string[] }
@@ -191,3 +192,15 @@ export type Repo = {
   checked_at: string | null; version: number; trainings: string[]
 }
 export type ReposView = { repos: Repo[]; can_keep_secrets: boolean }
+
+/** A ready hosted lab's use of Crucible's cluster (Kubernetes quantity strings); `live` is null when the cluster has no metrics. */
+export type LabUsage = {
+  isolation: Isolation; reserved: ResourcesView
+  requested: { cpu: string; memory: string; pods: string; storage: string }
+  live: { cpu: string; memory: string } | null; share: { cpu_percent: number; memory_percent: number }
+}
+/** A row of GET /api/labs/hosted; null means unknown. */
+export type HostedLab = {
+  id: string; title: string; user: string; isolation: Isolation
+  reserved: { cpu: string; memory: string } | null; requested: { cpu: string; memory: string } | null; live: { cpu: string; memory: string } | null
+}

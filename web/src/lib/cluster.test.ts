@@ -44,7 +44,7 @@ describe('the lab page and the agent', () => {
 describe('a lab\'s size on Crucible\'s cluster', () => {
   const hs = [{ name: 'crucible-hosted', server: '', hosted: true }, { name: 'kind-dev', server: '127.0.0.1:1' }]
   const r = { cpu: '3', memory: '6Gi', cpu_limit: '8', memory_limit: '12Gi', storage: '20Gi', pods: '60' }
-  const cap = (o: Partial<CapacityView>): CapacityView => ({ requested: r, ceiling: r, fits: true, above_default: false, over_ceiling: false, ...o })
+  const cap = (o: Partial<CapacityView>): CapacityView => ({ isolation: 'vcluster', requested: r, ceiling: r, fits: true, above_default: false, over_ceiling: false, ...o })
   test('on Crucible\'s cluster a bigger lab asks for approval and one over the limit can\'t start; on your own the size means nothing', () => {
     expect(hostedGate(hs, 'crucible-hosted', cap({}))).toBe('')
     expect(hostedGate(hs, 'crucible-hosted', cap({ above_default: true }))).toBe('approval')

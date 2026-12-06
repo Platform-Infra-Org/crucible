@@ -258,7 +258,7 @@ func TestHostedLabCapacityViews(t *testing.T) {
 	}
 	c := ml.Capacity
 	if c == nil || c.Requested.Memory != "4Gi" || c.Requested.CPU != "750m" || c.Requested.Pods != "40" || c.Ceiling.Memory != "8Gi" ||
-		c.Ceiling.Storage != "50Gi" || !c.Fits || c.Cluster != nil {
+		c.Ceiling.Storage != "50Gi" || !c.Fits || c.Cluster != nil || c.Isolation != "vcluster" {
 		t.Fatalf("trainee's lobby: %+v", c)
 	}
 	ml, err = f.s.ModuleLab(ctx, f.leader, "forge", "forge-101", "03-cluster-heat")

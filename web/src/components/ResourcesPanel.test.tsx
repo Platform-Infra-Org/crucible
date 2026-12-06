@@ -4,11 +4,11 @@ import type { CapacityView } from '../types'
 import { ResourcesPanel } from './ResourcesPanel'
 
 const ceiling = { cpu: '2', memory: '4Gi', cpu_limit: '4', memory_limit: '8Gi', storage: '40Gi', pods: '20' }
-const base: CapacityView = { requested: { ...ceiling, cpu: '1500m', memory: '3Gi' }, ceiling, fits: true, above_default: false, over_ceiling: false }
+const base: CapacityView = { isolation: 'vcluster', requested: { ...ceiling, cpu: '1500m', memory: '3Gi' }, ceiling, fits: true, above_default: false, over_ceiling: false }
 const gi = 1024 ** 3
 const cluster = {
   allocatable: { cpu_milli: 8000, memory_bytes: 16 * gi }, labs: { cpu_milli: 2000, memory_bytes: 4 * gi }, crucible: { cpu_milli: 500, memory_bytes: gi },
-  system: { cpu_milli: 500, memory_bytes: gi }, free: { cpu_milli: 5000, memory_bytes: 10 * gi }, hosted_running: 2, hosted_max: 6,
+  system: { cpu_milli: 500, memory_bytes: gi }, free: { cpu_milli: 5000, memory_bytes: 10 * gi }, hosted_running: 2, hosted_max: 6, namespace_running: 1, namespace_max: 8,
 }
 
 test('storage reads as a size', () => {
@@ -61,4 +61,10 @@ test('the lobby says plainly whether the lab starts at once or waits for an appr
   expect(h).toContain('Bigger than a default lab, so an approver decides before it starts.')
   expect(h).not.toContain('starts at once')
   expect(renderToStaticMarkup(<ResourcesPanel capacity={{ ...base, above_default: true }} />)).toContain('Bigger than a default lab: it needs your approval.')
+})
+
+test('a namespace lab shows the namespace count', () => {
+  const h = renderToStaticMarkup(<ResourcesPanel capacity={{ ...base, isolation: 'namespace', cluster }} />)
+  expect(h).toContain('1 of 8 namespace labs running')
+  expect(h).not.toContain('hosted labs running')
 })

@@ -11,6 +11,7 @@ import { askNotifications, notificationsUndecided, toast } from '../lib/alerts'
 import { advanceFocus } from '../lib/advanceFocus'
 import { ResourcesPanel } from '../components/ResourcesPanel'
 import { ClusterPick } from '../components/ClusterPick'
+import { LabUsage } from '../components/LabUsage'
 import { ReleaseHealth } from '../components/ReleaseHealth'
 import { HOSTED_CONTEXT, clusterReady, hostedGate, keepAsking, keepPick, rememberContext, rememberedContext, showSize } from '../lib/cluster'
 import { Embers } from '../components/Embers'
@@ -458,6 +459,7 @@ export function LabWorkspace({ lab, setLab, title, back }: { lab: LabView; setLa
           terminals' column may shrink below the width a terminal last drew at (minmax 0), or they spill off the page */}
       <div className="lab-body" style={{ gridTemplateColumns: collapsed ? 'minmax(0, 1fr)' : `${split}% 6px minmax(0, 1fr)` }}>
         <aside className="tasks" hidden={collapsed} onPointerDown={beat} onKeyDown={beat} onScroll={beat}>
+          {lab.usage && <LabUsage usage={lab.usage} />}
           {lab.health && <ReleaseHealth health={lab.health} />}
           <ol className="task-pips">
             {lab.tasks.map((t, i) => (

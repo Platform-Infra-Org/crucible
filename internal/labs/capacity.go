@@ -179,6 +179,7 @@ func viewOf(r Resources) ResourcesView {
 // CapacityView is what the lobby and an approver see of a hosted lab's size: what it asks for beside the per-lab
 // ceiling, whether its reservation fits what is free now, and (for those who may approve it) the cluster itself.
 type CapacityView struct {
+	Isolation    string        `json:"isolation"` // vcluster | namespace: which kind of hosted lab this is, before it starts
 	Requested    ResourcesView `json:"requested"`
 	Ceiling      ResourcesView `json:"ceiling"`
 	Cluster      *Capacity     `json:"cluster,omitempty"`

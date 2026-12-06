@@ -25,6 +25,11 @@ Crucible either way.
   The rest of the list is the contexts in your kubeconfig. The lab installs into its own namespace there, your
   terminals open in a toolbox pointed at it, and ending the lab removes it.
 
+Once a lab on Crucible's cluster is running, the task list on its page has a panel, **What this lab uses**. It says
+whether yours is a *vCluster* or a *Namespace* lab, shows CPU and memory as a bar (what your lab has asked for of what
+is reserved for it), pods and storage as numbers, how much of Crucible's cluster the reservation is, and, in words,
+what the lab is using right now. Where the cluster can't tell, it says *Live use isn't available on this cluster.*
+
 The rest of this section is about a cluster of your own.
 
 The list follows your kubeconfig while the page is open: start the agent, or make a cluster with

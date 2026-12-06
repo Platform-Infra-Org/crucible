@@ -67,7 +67,8 @@ export function ResourcesPanel({ capacity: c, lobby = false }: { capacity: Capac
             <Room label="Reserved by Crucible" used={k.crucible} total={k.allocatable} />
             <Room label="Reserved by the system" used={k.system} total={k.allocatable} />
             <Room label="Free" used={k.free} total={k.allocatable} />
-            <dt>Hosted labs</dt><dd>{k.hosted_running} of {k.hosted_max} hosted labs running</dd>
+            <dt>{c.isolation === 'namespace' ? 'Namespace labs' : 'Hosted labs'}</dt>
+            <dd>{c.isolation === 'namespace' ? `${k.namespace_running} of ${k.namespace_max} namespace labs running` : `${k.hosted_running} of ${k.hosted_max} hosted labs running`}</dd>
           </dl>
         </>
       )}

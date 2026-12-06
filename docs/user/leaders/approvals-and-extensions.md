@@ -35,6 +35,11 @@ cluster takes one of its few slots only once you approve it: when they are all t
 is full right now (3 labs running). Approve it again when a lab ends.* and the request waits. Namespace labs are counted apart, so
 a full set of virtual-cluster labs does not block them (and the reverse); their message names the namespace cap.
 
+Below the queue, **Labs on Crucible's cluster** lists every hosted lab running there: the lab, who runs it, its kind
+(*vCluster* or *Namespace*), what it reserves, and what it uses now (*not available* when the cluster has no metrics;
+*unknown* when the reservation can't be read). Only people who may approve hosted labs see it. The room count in a
+request's size panel follows the request's kind: namespace labs against the namespace cap, the others against the hosted cap.
+
 You can't approve while labs are paused or the training's schedule window is closed.
 
 ## Escalation

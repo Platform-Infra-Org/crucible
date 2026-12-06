@@ -718,7 +718,7 @@ func (s *Service) capacityView(ctx context.Context, cl ClusterLabRunner, lab *co
 		return nil, err
 	}
 	c.HostedMax, c.NamespaceMax = cl.maxHosted(), cl.maxFor(namespaceIsolation)
-	v := &CapacityView{Requested: viewOf(r), Ceiling: viewOf(cl.ceiling()), Fits: CheckFit(r, c) == nil,
+	v := &CapacityView{Isolation: isolationOf(lab), Requested: viewOf(r), Ceiling: viewOf(cl.ceiling()), Fits: CheckFit(r, c) == nil,
 		AboveDefault: AboveDefault(r, lab.Cluster.NamespaceOnly()), OverCeiling: CheckCeiling(r, cl.ceiling()) != nil}
 	if withCluster {
 		v.Cluster = &c

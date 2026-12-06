@@ -45,7 +45,7 @@ test('a content edit is reviewed and merged; the trainee earns a badge; senior a
   // The trainee reads the merged text, passes the quiz, and earns the badge.
   const trainee = await login(browser, 'trainee')
   await trainee.getByRole('link', { name: /Forge 102/ }).click()
-  await trainee.getByRole('link', { name: 'A Spark' }).click()
+  await trainee.getByRole('link', { name: 'A Spark', exact: true }).click() // not "Start: A Spark"
   await expect(trainee.getByText(`The anvil remembers ${run}.`)).toBeVisible()
   await expect(trainee.getByRole('progressbar', { name: 'Reading progress' })).toBeVisible()
   await trainee.getByRole('button', { name: 'Mark as read and continue' }).click() // lands on the module's quiz

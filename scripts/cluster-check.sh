@@ -95,7 +95,11 @@ render true # the dev policy for the real run: lab pods are privileged on kind
 
 echo "== the admission policies type-check cleanly on the API server"
 vaps() { kubectl --context "$ctx" get validatingadmissionpolicy -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.generation} {.status.observedGeneration} {.status.typeChecking.expressionWarnings}{"\n"}{end}'; }
-for _ in $(seq 30); do awk '$2 != $3 { bad=1 } END { exit bad }' <<<"$(vaps)" && break; sleep 1; done
+for i in $(seq 31); do
+  awk '$2 != $3 { bad=1 } END { exit bad }' <<<"$(vaps)" && break
+  [ "$i" -lt 31 ] || { echo "the admission policies were not type-checked within 30s:"; vaps; exit 1; }
+  sleep 1
+done
 if awk 'NF > 3 { print; bad=1 } END { exit !bad }' <<<"$(vaps)"; then echo "admission policy type-check warnings (above)"; exit 1; fi
 
 echo "== aws labs: the service account may delete pods only inside lab namespaces"
@@ -125,6 +129,17 @@ echo "reads the room, nothing more"
 echo "== toolbox image for cluster labs (the browser run's agent, and hosted labs on kind)"
 make toolbox TOOLBOX_TAG=e2e
 kind load docker-image crucible-toolbox:e2e --name "$name"
+
+echo "== pre-load the images hosted labs and the tests pull, so a cold run never waits on a registry inside a chart's timeout"
+# The vCluster chart's images (vcluster-oss and its kubernetes binaries) come from the chart in the toolbox image; CoreDNS
+# is what that vCluster version deploys; the rest are the IMDS guard (labImage), Forge 101's chart and the tests' pods.
+vc_images=$(docker run --rm --entrypoint sh crucible-toolbox:e2e -c \
+  'helm template vc "$VCLUSTER_CHART" -n lab-x -f /opt/crucible/vcluster/values.yaml' | sed -n 's/^ *image: "\{0,1\}\([^" ]*\)"\{0,1\}$/\1/p' | sort -u)
+lab_image=$(sed -n 's/^\tlabImage *= *"\([^"]*\)".*/\1/p' internal/labs/cluster_objects.go)
+for img in $vc_images $lab_image "${VCLUSTER_COREDNS_IMAGE:-coredns/coredns:1.12.4}" nginx:1.27-alpine nginx:1.29-alpine busybox:1.37 alpine:3.22; do
+  { docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img" >/dev/null; } &&
+    kind load docker-image "$img" --name "$name" >/dev/null 2>&1 || echo "note: could not pre-load $img; the node pulls it"
+done
 
 echo "== hosted cluster lab: Forge 101 in a vCluster on kind, as the crucible service account, isolation included"
 CRUCIBLE_TEST_KUBECONFIG="$root/.local/kind/kubeconfig" CRUCIBLE_TEST_ADMIN_KUBECONFIG="$KUBECONFIG" \

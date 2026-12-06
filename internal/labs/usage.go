@@ -3,7 +3,9 @@ package labs
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -101,10 +103,16 @@ func qty(l corev1.ResourceList, n corev1.ResourceName) string {
 // Usage reads the lab's quota (hard = reserved, used = claimed) and, when the metrics API answers, what its pods use
 // now. Only the quota read can fail; no metrics means Live nil. allocatable zero leaves Share zero.
 func (c *ClusterRunner) Usage(ctx context.Context, ns string, allocatable ResourcePair) (UsageView, error) {
-	q, err := c.Client.CoreV1().ResourceQuotas(ns).Get(ctx, "lab-quota", metav1.GetOptions{})
+	// List, not get: Crucible's RBAC lists quotas (it reads the room) and holds no get on them.
+	l, err := c.Client.CoreV1().ResourceQuotas(ns).List(ctx, metav1.ListOptions{FieldSelector: "metadata.name=lab-quota"})
 	if err != nil {
 		return UsageView{}, err
 	}
+	i := slices.IndexFunc(l.Items, func(q corev1.ResourceQuota) bool { return q.Name == "lab-quota" })
+	if i < 0 {
+		return UsageView{}, fmt.Errorf("%s has no lab-quota", ns)
+	}
+	q := &l.Items[i]
 	h, u := q.Spec.Hard, q.Status.Used
 	v := UsageView{
 		Reserved: ResourcesView{CPU: qty(h, corev1.ResourceRequestsCPU), Memory: qty(h, corev1.ResourceRequestsMemory),

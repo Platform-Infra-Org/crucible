@@ -8,9 +8,12 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"crucible/internal/apperr"
 	"crucible/internal/auth"
@@ -42,7 +45,14 @@ func labQuota(ns string) *corev1.ResourceQuota {
 
 func TestUsageReadsQuotaAndMetrics(t *testing.T) {
 	ctx := context.Background()
-	r := &ClusterRunner{Client: fake.NewClientset(labQuota("lab-x")), Metrics: &stubMetrics{cpu: "12m", mem: "141Mi"}}
+	other := labQuota("lab-x")
+	other.Name, other.Spec.Hard = reservedQuotaName, corev1.ResourceList{corev1.ResourcePods: resource.MustParse("0")}
+	cs := fake.NewClientset(other, labQuota("lab-x"))
+	// Crucible's RBAC lists quotas (capacity.go) but never gets one (deploy/helm rbac.yaml); kind found Usage asking get.
+	cs.PrependReactor("get", "resourcequotas", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(corev1.Resource("resourcequotas"), "lab-quota", errors.New("no get"))
+	})
+	r := &ClusterRunner{Client: cs, Metrics: &stubMetrics{cpu: "12m", mem: "141Mi"}}
 	v, err := r.Usage(ctx, "lab-x", ResourcePair{4000, 16 << 30})
 	if err != nil {
 		t.Fatal(err)

@@ -113,6 +113,10 @@ func (s *Service) Routes(r chi.Router) {
 		v, err := s.Mine(r.Context(), user(r))
 		reply(w, v, err)
 	})
+	r.Get("/api/labs/hosted", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.HostedLabs(r.Context(), user(r))
+		reply(w, v, err)
+	})
 	r.Get("/api/labs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Get(r.Context(), user(r), p(r, "id"))
 		reply(w, v, err)
@@ -135,6 +139,10 @@ func (s *Service) Routes(r chi.Router) {
 	})
 	r.Post("/api/labs/{id}/wake", func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Wake(r.Context(), user(r), p(r, "id"))
+		reply(w, v, err)
+	})
+	r.Post("/api/labs/{id}/web/{name}", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.OpenWeb(r.Context(), user(r), p(r, "id"), p(r, "name"))
 		reply(w, v, err)
 	})
 	r.Get("/api/labs/{id}/tasks/{task}", func(w http.ResponseWriter, r *http.Request) {

@@ -52,6 +52,15 @@ test('only a ready aws lab has an AWS console button', () => {
   expect(workspace('aws', 'destroying')).not.toContain('AWS console')
 })
 
+test('a ready lab offers Open <name> for each web app', () => {
+  const h = renderToStaticMarkup(<MemoryRouter><LabWorkspace lab={{
+    id: 'l1', state: 'ready', runtime: 'cluster', log: [], ends_at: new Date(Date.now() + 3600e3).toISOString(),
+    tasks: [{ id: 't1', status: 'open', title: 'T', body: '' }], terminals: [{ name: 'main' }], web: [{ name: 'argocd' }],
+  } as unknown as LabView} setLab={() => {}} title="Heat" back="/" /></MemoryRouter>)
+  expect(h).toContain('Open argocd')
+  expect(workspace('cluster', 'ready')).not.toContain('Open ')
+})
+
 // LabPage loads its lab in an effect, which a static render never runs: render the asleep view itself.
 const asleep = (slept: 'hibernated' | 'stopped', error?: string, canExtend = false) => renderToStaticMarkup(
   <MemoryRouter><AsleepLab lab={{ id: 'l2', state: 'asleep', runtime: 'aws', slept_as: slept, slept_at: new Date().toISOString(), error,

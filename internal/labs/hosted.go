@@ -9,9 +9,15 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/tools/remotecommand"
 
 	ap "crucible/internal/agentproto"
@@ -19,12 +25,15 @@ import (
 	"crucible/internal/content"
 )
 
-// HostedClusterRunner runs runtime: cluster labs on Crucible's own cluster, each in a vCluster inside lab-<id>
-// (spec 2026-12-01 §1–2). The toolbox pod there runs the same chart script the laptop agent runs, against the
-// vCluster; terminals and scripts exec into its toolbox container.
+// HostedClusterRunner runs runtime: cluster labs on Crucible's own cluster, each in lab-<id>: in a vCluster there
+// (spec 2026-12-01 §1–2), or straight in the namespace for isolation: namespace (spec 2026-12-06 §1). The toolbox pod
+// there runs the same chart scripts the laptop agent runs; terminals and scripts exec into its toolbox container.
 type HostedClusterRunner struct {
 	Kube    *ClusterRunner
 	Toolbox string // CRUCIBLE_TOOLBOX_IMAGE
+	// Web is lab web's configuration (off when zero); Dynamic creates its routes and middleware, set when Web is on.
+	Web     LabWebConfig
+	Dynamic dynamic.Interface
 }
 
 var _ Runner = (*HostedClusterRunner)(nil)
@@ -37,9 +46,15 @@ func (h *HostedClusterRunner) Provision(context.Context, *Instance, []byte, stri
 	return errors.New("cluster labs provision through ProvisionLab")
 }
 
-// ProvisionLab creates lab-<id> and its policies, installs the vCluster, starts the toolbox, then unpacks the
-// bundle there and installs the lab's charts into the vCluster. Run once per lab: a failure ends the lab.
+// ProvisionLab creates lab-<id> and its policies, installs the vCluster (or, for a namespace lab, the lab's own
+// account), starts the toolbox, then unpacks the bundle there and installs the lab's charts. Run once per lab: a
+// failure ends the lab.
 func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, lab *content.Lab) error {
+	return h.provisionLab(ctx, inst, lab, func() {})
+}
+
+// provisionLab calls reserved once the lab's lab-quota exists: from then on the room counts its reservation.
+func (h *HostedClusterRunner) provisionLab(ctx context.Context, inst *Instance, lab *content.Lab, reserved func()) error {
 	if !validLabID(inst.ID) || lab.Cluster == nil {
 		return errors.New("invalid lab id or not a cluster lab")
 	}
@@ -55,11 +70,7 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 	if err != nil {
 		return err
 	}
-	o, err := newHostedObjects(inst.ID, h.Toolbox, api, clusterlab.Releases(spec), ResourcesOf(lab))
-	if err != nil {
-		return err
-	}
-	cs, ns := h.Kube.Client, o.Namespace.Name
+	cs, ns, res, releases := h.Kube.Client, labNamespace(inst.ID), ResourcesOf(lab), clusterlab.Releases(spec)
 	core := cs.CoreV1()
 	// step creates one object, named in its error; one that already exists is left as it is.
 	type step struct {
@@ -75,37 +86,64 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 		return nil
 	}
 	mo := metav1.CreateOptions{}
-	if err := create(
-		step{"namespace " + ns, func() error { _, err := core.Namespaces().Create(ctx, o.Namespace, mo); return err }},
-		step{"resource quota " + o.Quota.Name, func() error { _, err := core.ResourceQuotas(ns).Create(ctx, o.Quota, mo); return err }},
-		step{"resource quota " + o.Reserved.Name, func() error { _, err := core.ResourceQuotas(ns).Create(ctx, o.Reserved, mo); return err }},
-		step{"limit range " + o.Limits.Name, func() error { _, err := core.LimitRanges(ns).Create(ctx, o.Limits, mo); return err }},
-		step{"network policy " + o.Network.Name, func() error {
-			_, err := cs.NetworkingV1().NetworkPolicies(ns).Create(ctx, o.Network, mo)
-			return err
-		}},
-		step{"network policy " + o.ControlAPI.Name, func() error {
-			_, err := cs.NetworkingV1().NetworkPolicies(ns).Create(ctx, o.ControlAPI, mo)
-			return err
-		}},
-		step{"service account " + o.InstallerSA.Name, func() error { _, err := core.ServiceAccounts(ns).Create(ctx, o.InstallerSA, mo); return err }},
-		step{"role binding " + o.InstallerBinding.Name, func() error {
-			_, err := cs.RbacV1().RoleBindings(ns).Create(ctx, o.InstallerBinding, mo)
-			return err
-		}},
-		step{"pod " + o.Installer.Name, func() error { _, err := core.Pods(ns).Create(ctx, o.Installer, mo); return err }},
-	); err != nil {
-		return err
+	web := h.Web.On() && len(lab.Cluster.Web) > 0
+	fence := func(f labFence) []step {
+		if web {
+			f.Namespace.Labels[labWebLabel] = "true" // the Gateway admits this namespace's routes
+		}
+		return []step{
+			{"namespace " + ns, func() error { _, err := core.Namespaces().Create(ctx, f.Namespace, mo); return err }},
+			{"resource quota " + f.Quota.Name, func() error { _, err := core.ResourceQuotas(ns).Create(ctx, f.Quota, mo); return err }},
+			{"reservation", func() error { reserved(); return nil }},
+			{"resource quota " + f.Reserved.Name, func() error { _, err := core.ResourceQuotas(ns).Create(ctx, f.Reserved, mo); return err }},
+			{"limit range " + f.Limits.Name, func() error { _, err := core.LimitRanges(ns).Create(ctx, f.Limits, mo); return err }},
+			{"network policy " + f.Network.Name, func() error {
+				_, err := cs.NetworkingV1().NetworkPolicies(ns).Create(ctx, f.Network, mo)
+				return err
+			}},
+			{"network policy " + f.ControlAPI.Name, func() error {
+				_, err := cs.NetworkingV1().NetworkPolicies(ns).Create(ctx, f.ControlAPI, mo)
+				return err
+			}},
+		}
 	}
-	ok, msg, err := h.Kube.waitDone(ctx, ns, installerName)
-	if err != nil {
-		return fmt.Errorf("installing the virtual cluster: %w", err)
+	account := func(sa *corev1.ServiceAccount, b *rbacv1.RoleBinding) []step {
+		return []step{
+			{"service account " + sa.Name, func() error { _, err := core.ServiceAccounts(ns).Create(ctx, sa, mo); return err }},
+			{"role binding " + b.Name, func() error { _, err := cs.RbacV1().RoleBindings(ns).Create(ctx, b, mo); return err }},
+		}
 	}
-	if !ok {
-		return fmt.Errorf("installing the virtual cluster: %s", tailOf([]byte(msg)))
+	pod := func(p *corev1.Pod) step {
+		return step{"pod " + p.Name, func() error { _, err := core.Pods(ns).Create(ctx, p, mo); return err }}
 	}
-	if err := create(step{"pod " + o.Toolbox.Name, func() error { _, err := core.Pods(ns).Create(ctx, o.Toolbox, mo); return err }}); err != nil {
-		return err
+
+	namespaceOnly := lab.Cluster.NamespaceOnly()
+	if namespaceOnly {
+		o, err := newNamespaceObjects(inst.ID, h.Toolbox, api, releases, res)
+		if err != nil {
+			return err
+		}
+		if err := create(slices.Concat(fence(o.labFence), account(o.SA, o.Binding), []step{pod(o.Toolbox)})...); err != nil {
+			return err
+		}
+	} else {
+		o, err := newHostedObjects(inst.ID, h.Toolbox, api, releases, res)
+		if err != nil {
+			return err
+		}
+		if err := create(slices.Concat(fence(o.labFence), account(o.InstallerSA, o.InstallerBinding), []step{pod(o.Installer)})...); err != nil {
+			return err
+		}
+		ok, msg, err := h.Kube.waitDone(ctx, ns, installerName)
+		if err != nil {
+			return fmt.Errorf("installing the virtual cluster: %w", err)
+		}
+		if !ok {
+			return fmt.Errorf("installing the virtual cluster: %s", tailOf([]byte(msg)))
+		}
+		if err := create(pod(o.Toolbox)); err != nil {
+			return err
+		}
 	}
 	if err := h.Kube.waitReady(ctx, ns); err != nil {
 		return err
@@ -114,9 +152,12 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 	if out, err := h.exec(ctx, ns, bytes.NewReader(bundle), nil, "tar", "xzf", "-", "-C", "/lab"); err != nil {
 		return fmt.Errorf("unpacking the lab: %w: %s", err, tailOf(out))
 	}
+	// The charts go to lab-<id>: inside the vCluster (made here), or on Crucible's cluster (made above).
 	labNS := clusterlab.Namespace(inst.ID)
-	if out, err := h.exec(ctx, ns, nil, nil, "sh", "-c", clusterlab.NamespaceScript(inst.ID)); err != nil {
-		return fmt.Errorf("creating namespace %s: %w: %s", labNS, err, tailOf(out))
+	if !namespaceOnly {
+		if out, err := h.exec(ctx, ns, nil, nil, "sh", "-c", clusterlab.NamespaceScript(inst.ID)); err != nil {
+			return fmt.Errorf("creating namespace %s: %w: %s", labNS, err, tailOf(out))
+		}
 	}
 	for _, ch := range spec.Charts {
 		rendered := &manifests{}
@@ -134,7 +175,25 @@ func (h *HostedClusterRunner) ProvisionLab(ctx context.Context, inst *Instance, 
 			return fmt.Errorf("installing chart %s: %w: %s", ch.Name, err, tailOf(out))
 		}
 	}
-	return nil
+	if !web {
+		return nil
+	}
+	// The lab's web UIs, once their Services exist: the policy and the auth middleware before any route uses them.
+	routes, mw, np := labWebObjects(h.Web, inst.ID, lab.Cluster.Web, !namespaceOnly)
+	dyn := func(gvr schema.GroupVersionResource, o *unstructured.Unstructured) step {
+		return step{strings.ToLower(o.GetKind()) + " " + o.GetName(), func() error {
+			_, err := h.Dynamic.Resource(gvr).Namespace(ns).Create(ctx, o, mo)
+			return err
+		}}
+	}
+	steps := []step{{"network policy " + np.Name, func() error {
+		_, err := cs.NetworkingV1().NetworkPolicies(ns).Create(ctx, np, mo)
+		return err
+	}}, dyn(middlewareGVR, mw)}
+	for _, r := range routes {
+		steps = append(steps, dyn(httpRouteGVR, r))
+	}
+	return create(steps...)
 }
 
 var errNoAPIAddress = errors.New("hosted cluster labs: cannot read the Kubernetes API address")

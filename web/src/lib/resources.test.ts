@@ -31,3 +31,18 @@ test('over the ceiling, per field', () => {
   const o = overCeiling({ ...c, cpu: '2500m', memory: '3Gi', storage: '50' }, c)
   expect(o).toMatchObject({ cpu: true, memory: false, storage: true, pods: false })
 })
+
+import { fmtCPUQty, fmtMemQty, kindWords, liveWords, pct } from './resources'
+
+test('quantities in words, kinds, percent rounding, live line', () => {
+  expect(fmtCPUQty('250m')).toBe('0.25 CPU')
+  expect(fmtMemQty('512Mi')).toBe('512 MiB')
+  expect(fmtMemQty('1Gi')).toBe('1 GiB')
+  expect(kindWords('namespace')).toBe('Namespace')
+  expect(kindWords('vcluster')).toBe('vCluster')
+  expect(pct(12.6)).toBe('13%')
+  expect(pct(0.2)).toBe('under 1%')
+  expect(pct(0)).toBe('0%')
+  expect(liveWords({ cpu: '100m', memory: '256Mi' })).toBe('Using 0.1 CPU and 256 MiB right now.')
+  expect(liveWords(null)).toBe("Live use isn't available on this cluster.")
+})

@@ -1,5 +1,6 @@
 # make cluster-check only: crucible serve joins kind's docker network and runs cluster labs there as the crucible
-# service account (token kubeconfig written by scripts/cluster-check.sh). Privileged dind: kind has no sysbox.
+# service account (token kubeconfig written by scripts/cluster-check.sh), and hosts them there too (hosted labs, lab web).
+# Privileged dind: kind has no sysbox.
 services:
   api:
     environment:
@@ -9,6 +10,13 @@ services:
       KUBECONFIG: /kube/config
       CRUCIBLE_AWS_LABS: dryrun          # aws labs on kind: real workspace + terraform pods, a fake lab account (never AWS)
       CRUCIBLE_DEV_LAB_USD_PER_HOUR: "paid-heat=0.5,cloud-heat=0.04,grub-rescue=0.03,locked-out=0.03"   # a dry run prices aws labs from these
+      CRUCIBLE_HOSTED_CLUSTER_LABS: "1"  # cluster labs on Crucible's cluster (kind here), as the crucible service account
+      CRUCIBLE_NAMESPACE: crucible
+      # Lab web: Traefik on kind, port-forwarded to localhost:18081 by cluster-check.sh, asks Crucible's Service there
+      # (a selectorless Service whose EndpointSlice local-check.sh points at this container), as Helm sets these.
+      CRUCIBLE_LAB_WEB_DOMAIN: lab.localhost:18081
+      CRUCIBLE_LAB_WEB_AUTH_URL: http://crucible.crucible.svc.cluster.local/api/lab-web/auth
+      CRUCIBLE_LAB_WEB_GATEWAY: crucible/crucible-labs
     volumes: ["../../.local/kind/kubeconfig-internal:/kube/config:ro,z"]
     networks: [default, kind]
 networks:

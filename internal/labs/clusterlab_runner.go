@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 
 	ap "crucible/internal/agentproto"
 	"crucible/internal/apperr"
@@ -18,6 +19,8 @@ type ClusterLabRunner struct {
 	Kube   *ClusterRunner       // the lab cluster, when there is one: ends hosted labs even after hosted is switched off
 	// MaxHosted is how many hosted labs may run at once (CRUCIBLE_HOSTED_CLUSTER_MAX_LABS); 0 means DefaultMaxHosted.
 	MaxHosted int
+	// MaxNamespaceHosted is the same for namespace labs (CRUCIBLE_HOSTED_CLUSTER_MAX_NAMESPACE_LABS); 0 means DefaultMaxNamespaceHosted.
+	MaxNamespaceHosted int
 	// Ceiling is the most one hosted lab may ask for (CRUCIBLE_HOSTED_CLUSTER_MAX_LAB); zero means DefaultCeiling.
 	Ceiling Resources
 	// System is what k3s's own pods hold, kept out of the room for labs (CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE).
@@ -28,6 +31,20 @@ type ClusterLabRunner struct {
 
 // DefaultMaxHosted: three default labs (750m each) fit beside k3s and Crucible on the default 4 vCPU node.
 const DefaultMaxHosted = 3
+
+// DefaultMaxNamespaceHosted: a namespace lab runs no API server of its own, so more of them fit.
+const DefaultMaxNamespaceHosted = 8
+
+// maxFor is the cap of one kind of hosted lab (isolation vclusterIsolation or namespaceIsolation).
+func (c ClusterLabRunner) maxFor(isolation string) int {
+	if isolation == namespaceIsolation {
+		if c.MaxNamespaceHosted > 0 {
+			return c.MaxNamespaceHosted
+		}
+		return DefaultMaxNamespaceHosted
+	}
+	return c.maxHosted()
+}
 
 func (c ClusterLabRunner) maxHosted() int {
 	if c.MaxHosted > 0 {
@@ -143,8 +160,11 @@ func (c ClusterLabRunner) ProvisionLab(ctx context.Context, inst *Instance, lab 
 	if c.Hosted == nil {
 		return errHostedGone
 	}
-	// checked at start too; again here, as an approved lab's room may have gone while it waited
-	// ponytail: two labs starting at the same moment can both pass; the cap on hosted labs is the hard stop
+	// checked at start too; again here, as an approved lab's room may have gone while it waited. The room is read and
+	// the reservation taken one lab at a time (spec 2026-12-06 §1.3).
+	reserveMu.Lock()
+	reserved := sync.OnceFunc(reserveMu.Unlock)
+	defer reserved()
 	why, err := c.room(ctx, lab)
 	if err != nil {
 		why = roomUnreadMsg // the lab's error is shown as is: no kind suffix
@@ -152,8 +172,12 @@ func (c ClusterLabRunner) ProvisionLab(ctx context.Context, inst *Instance, lab 
 	if why != "" {
 		return errors.New(why)
 	}
-	return c.Hosted.ProvisionLab(ctx, inst, lab)
+	return c.Hosted.provisionLab(ctx, inst, lab, reserved)
 }
+
+// reserveMu is held from reading the room until the lab's lab-quota exists, so two labs starting together never both
+// count the same free room. ponytail: one process-wide lock (one replica); hold it in the database if that changes.
+var reserveMu sync.Mutex
 
 func (c ClusterLabRunner) Provision(ctx context.Context, inst *Instance, bundle []byte, compose string) error {
 	return c.Agent.Provision(ctx, inst, bundle, compose) // refuses: cluster labs provision through ProvisionLab

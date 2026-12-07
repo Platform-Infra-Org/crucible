@@ -18,11 +18,17 @@ Crucible either way.
   namespaces, CRDs and cluster roles in it. Your terminals open in a toolbox pointed at it, checks run on Crucible's
   side, and ending the lab removes the virtual cluster and everything in it. Only a few labs run there at once; when
   it is full you see *Crucible's cluster is full right now (3 labs running). Try again later, or pick a cluster of
-  your own.* Try again once someone ends theirs, or pick your own cluster from the list. When Crucible's cluster is
+  your own.* Some labs run without a virtual cluster and have more room; when those are full you see *Crucible's cluster is
+  running as many namespace labs as it allows (8). Try again when one ends.* Try again once someone ends theirs, or pick your own cluster from the list. When Crucible's cluster is
   the only choice, a line under the list says how to add your own: **connect your laptop**, and its clusters show up.
 - **A cluster of your own**, through your laptop agent: a kind cluster on your laptop, or a remote one you can use.
   The rest of the list is the contexts in your kubeconfig. The lab installs into its own namespace there, your
   terminals open in a toolbox pointed at it, and ending the lab removes it.
+
+Once a lab on Crucible's cluster is running, the task list on its page has a panel, **What this lab uses**. It says
+whether yours is a *vCluster* or a *Namespace* lab, shows CPU and memory as a bar (what your lab has asked for of what
+is reserved for it), pods and storage as numbers, how much of Crucible's cluster the reservation is, and, in words,
+what the lab is using right now. Where the cluster can't tell, it says *Live use isn't available on this cluster.*
 
 The rest of this section is about a cluster of your own.
 
@@ -112,3 +118,13 @@ cluster of your own); or *Too big for Crucible's cluster* (the button stays off:
 a cluster of your own). Under it, one row per value: what the lab asks for beside the most one lab may have, with
 *Over the limit* on any value past it. Pick a cluster of your own and the panel goes: the size only counts on
 Crucible's cluster. Only approvers also see the cluster's room.
+
+## Opening a lab's web app
+
+Some labs run a web app, such as a dashboard, inside your lab. While the lab is running, its page shows an **Open**
+button named after the app (*Open argocd*). It opens the app in a new tab, already signed in as you. The sign-in link the
+button makes works once, for about a minute, and lets whoever opens it in as you: don't share it.
+
+If the tab does not load, check that `crucible aws connect` is still running if your install is reached that way (the
+app is reached through the same tunnel). If the tab says *Open this from your lab's page in Crucible.*, close it and press
+the button again on the lab page. The button only shows while the lab is running.

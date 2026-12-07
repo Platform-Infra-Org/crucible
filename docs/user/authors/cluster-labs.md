@@ -98,8 +98,36 @@ toolbox and checks run on Crucible's side, and ending the lab deletes the virtua
   install changes it) is refused, naming the value: *This lab asks for 12Gi of memory; Crucible's cluster allows at
   most 8Gi per lab. Tell the training's editors.* A lab whose CPU and memory don't fit what the cluster has free right
   now is refused too, at start and again when an approved lab starts.
+- **Namespace only.** Set `cluster.isolation: namespace` and the charts install straight into the lab's namespace on
+  Crucible's cluster, with no virtual cluster. The default, `vcluster`, is unchanged. Choose `namespace` for a lab
+  that needs only its own namespace (a chart, a few pods, `kubectl` on what it made): it starts faster and asks for
+  less. The trainee has rights in that namespace only, so they can't create namespaces, read nodes, or create
+  cluster-wide resources, and `crucible lint` refuses `cluster_wide: true` with it. A lab that asks the trainee to do
+  any of those needs `vcluster`. Its charts may make workloads, services, config maps, secrets, volume claims,
+  service accounts, Roles and RoleBindings in the namespace, but not Endpoints, NetworkPolicies, Ingresses or Gateway API routes:
+  a chart that makes one fails with Kubernetes' own *forbidden* message, which the lab's error shows. Its defaults are 250m CPU, 512Mi, limits of 2 CPUs and 2Gi, 5Gi of storage and 10
+  pods; the least `crucible lint` accepts is 100m CPU, 128Mi and 2 pods (what the lab's toolbox needs). Any request
+  above the default waits for an approver, as for a vCluster lab.
+- **Open a service in the browser.** Add up to 3 `web` entries to offer a Service to the trainee (on Crucible's
+  cluster only; labs on the trainee's own cluster ignore them):
+
+  ```yaml
+  cluster:
+    web:
+      - {name: shop, service: shop, port: 8080}   # name: lowercase DNS label, at most 15 characters, unique
+  ```
+
+  `service` is the Service's name in the lab's namespace (at most 39 characters in a vCluster lab) and `port` is from
+  1 to 65535. In a vCluster lab with `web` entries, a Service without a selector (endpoints written by hand) gets
+  no endpoints on Crucible's cluster, so nothing reaches it, the web entry's own Service included.
+- **No `ExternalName` Services on Crucible's cluster** (as a web entry's backend one would let the proxy reach any
+  address). In a namespace lab a chart that makes one fails with *a lab's Service may not be of type ExternalName*;
+  in a vCluster lab the vCluster refuses it with the same message, so it exists in neither.
+  Labs on the trainee's own cluster may use them.
 - **A few at a time.** Only a set number of labs (3 unless the install changes it) run on Crucible's cluster at once.
   Past that, a start is refused with *Crucible's cluster is full right now (3 labs running). Try again later, or pick
-  a cluster of your own.* A class that runs a hosted lab together should plan for it, or use their own clusters.
+  a cluster of your own.* A lab with `isolation: namespace` has its own, higher cap (8 unless the install changes it)
+  and is refused with *Crucible's cluster is running as many namespace labs as it allows (8). Try again when one
+  ends.* A class that runs a hosted lab together should plan for it, or use their own clusters.
 - **No way out to private networks.** Pods reach the internet and each other, never the node, the cloud's metadata
   service or other labs.

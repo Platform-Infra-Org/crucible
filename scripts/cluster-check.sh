@@ -19,7 +19,9 @@ done
 minor=$(kind version | sed -n 's/^kind v0\.\([0-9]*\)\..*/\1/p')
 [ "${minor:-0}" -ge 24 ] || { echo "kind >= v0.24 is needed (NetworkPolicy); put it in .local/tools (see the M4 plan, Task 8)"; exit 1; }
 
+pf=""
 cleanup() {
+  [ -z "$pf" ] || kill "$pf" 2>/dev/null || true
   if [ "${KEEP:-0}" != 1 ]; then
     kind delete cluster --name "$name" >/dev/null 2>&1 || true
   else
@@ -35,18 +37,69 @@ docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/cluster.ym
 echo "== kind cluster"
 kind get clusters 2>/dev/null | grep -qx "$name" || kind create cluster --name "$name" --image "${KIND_NODE_IMAGE:-kindest/node:v1.34.11}" --wait 180s
 
-echo "== crucible service account, RBAC, admission policy and priority class from the chart"
+echo "== Traefik as k3s ships it, with its Gateway API provider (lab web's proxy), and metrics-server (what a lab uses now)"
+# What k3s v1.34.1+k3s1 (deploy/aws/main/variables.tf) bundles: Traefik chart 34.2.0 with Traefik 3.3.6 (k3s mirrors the
+# same image) and the chart's Gateway API v1.2.1 CRDs, set up as the node's HelmChartConfig sets it (Gateway provider on,
+# no default Gateway; the Ingress provider stays on). No renovate: comment on purpose: these move with k3s, never alone.
+traefik_chart=34.2.0 traefik_image=traefik:v3.3.6
+metrics_chart=3.12.2 metrics_image=registry.k8s.io/metrics-server/metrics-server:v0.7.2
+for img in "$traefik_image" "$metrics_image"; do
+  docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img" >/dev/null
+  kind load docker-image "$img" --name "$name" >/dev/null 2>&1
+done
+helm --kube-context "$ctx" upgrade --install traefik traefik --repo https://traefik.github.io/charts --version "$traefik_chart" \
+  -n kube-system --set image.tag="${traefik_image#*:}" --set providers.kubernetesGateway.enabled=true --set gateway.enabled=false \
+  --set service.type=ClusterIP --wait --timeout 5m >/dev/null
+helm --kube-context "$ctx" upgrade --install metrics-server metrics-server --repo https://kubernetes-sigs.github.io/metrics-server/ \
+  --version "$metrics_chart" -n kube-system --set 'args={--kubelet-insecure-tls}' --wait --timeout 5m >/dev/null # kind's kubelet certificates are self-signed
+
+echo "== crucible service account, RBAC, admission policies and priority class from the chart"
 kubectl --context "$ctx" create namespace crucible --dry-run=client -o yaml | kubectl --context "$ctx" apply -f -
-render() { # $1 = true for the dev (privileged) policy, false for the production policy (baseline PSA required)
-  helm template crucible deploy/helm/crucible -n crucible --set clusterLabs.unsafePrivileged="$1" \
-    --set clusterLabs.iUnderstandPrivilegedLabsAreUnsafe="$1" \
-    --set backup.bucket=unused --set backup.region=unused --set oidc.issuer=https://unused --show-only templates/rbac.yaml --show-only templates/priorityclass.yaml \
+chart() { # the chart as the cluster check installs it: hosted labs with lab web on (lab.localhost; the port is the browser's)
+  helm template crucible deploy/helm/crucible -n crucible \
+    --set backup.bucket=unused --set backup.region=unused --set oidc.issuer=https://unused \
     --set awsLabs.enabled=true --set awsLabs.labRoleArn=unused --set awsLabs.opsRoleArn=unused --set awsLabs.stateBucket=unused \
     --set awsLabs.planRoleArn=unused --set awsLabs.exportBucket=unused --set awsLabs.exportName=unused \
     --set clusterLabs.enabled=true --set hostedClusterLabs.enabled=true --set toolboxImage=crucible-toolbox:e2e \
+    --set labWeb.domain=lab.localhost "$@"
+}
+render() { # $1 = true for the dev (privileged) policy, false for the production policy (baseline PSA required)
+  chart --set clusterLabs.unsafePrivileged="$1" --set clusterLabs.iUnderstandPrivilegedLabsAreUnsafe="$1" \
+    --show-only templates/rbac.yaml --show-only templates/priorityclass.yaml \
     | kubectl --context "$ctx" apply -f -   # no -n: the estimates Role and RoleBinding live in crucible-estimates
 }
 render true
+
+echo "== lab web: the chart's Gateway, and Crucible's Service and Ingress as an http install has them"
+chart --show-only templates/labweb.yaml | kubectl --context "$ctx" -n crucible apply -f -
+# The Service has no selector: crucible serve runs outside kind. Its EndpointSlice (crucible-api) points at whatever
+# serves Crucible: the namespace lab test's handler, then the compose api (scripts/local-check.sh), so Traefik asks
+# http://crucible.crucible.svc.cluster.local/api/lab-web/auth as in production. The Ingress is the chart's, host-less.
+kubectl --context "$ctx" apply -f - <<'EOF'
+apiVersion: v1
+kind: Service
+metadata: { name: crucible, namespace: crucible }
+spec:
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: crucible
+  namespace: crucible
+  annotations: { traefik.ingress.kubernetes.io/router.entrypoints: web }
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: crucible, port: { number: 80 } } }
+EOF
+kubectl --context "$ctx" -n crucible wait --for=condition=Programmed gateway/crucible-labs --timeout=120s >/dev/null \
+  || { kubectl --context "$ctx" -n crucible get gateway crucible-labs -o yaml; echo "the Gateway crucible-labs is not programmed"; exit 1; }
+echo "Gateway crucible-labs programmed"
 
 echo "== probe pod (a neighbour the lab must not reach)"
 kubectl --context "$ctx" create namespace crucible-probe --dry-run=client -o yaml | kubectl --context "$ctx" apply -f -
@@ -146,6 +199,22 @@ CRUCIBLE_TEST_KUBECONFIG="$root/.local/kind/kubeconfig" CRUCIBLE_TEST_ADMIN_KUBE
   CRUCIBLE_TEST_TOOLBOX=crucible-toolbox:e2e CRUCIBLE_TEST_PROBE_IP="$probe_ip" CRUCIBLE_TEST_API_IP="$api_ip" \
   CRUCIBLE_CLUSTER_PRIVILEGED=1 \
   go test -tags cluster -run TestHostedClusterLabOnKind -count=1 -timeout 25m -v ./internal/labs/
+
+echo "== Traefik on localhost:18081 (a port-forward, as crucible aws connect forwards the node's), for lab web's test and the browser"
+kubectl --context "$ctx" -n kube-system port-forward svc/traefik 18081:80 >/dev/null 2>&1 &
+pf=$!
+for i in $(seq 31); do
+  curl -s -o /dev/null http://127.0.0.1:18081/ && break
+  [ "$i" -lt 31 ] || { echo "no port-forward to Traefik on localhost:18081"; exit 1; }
+  sleep 1
+done
+# How a pod on kind reaches this machine (Docker Desktop's host.docker.internal), where the test serves Crucible's handler.
+host_ip=$(docker exec "$name-control-plane" getent ahostsv4 host.docker.internal | awk 'NR == 1 { print $1 }')
+
+echo "== hosted namespace lab with a web UI, as the crucible service account: the trainee's fence, usage, and lab web through Traefik"
+CRUCIBLE_TEST_KUBECONFIG="$root/.local/kind/kubeconfig" CRUCIBLE_TEST_ADMIN_KUBECONFIG="$KUBECONFIG" \
+  CRUCIBLE_TEST_TOOLBOX=crucible-toolbox:e2e CRUCIBLE_TEST_TRAEFIK=127.0.0.1:18081 CRUCIBLE_TEST_HOST_IP="$host_ip" \
+  CRUCIBLE_CLUSTER_PRIVILEGED=1 go test -tags cluster -run TestNamespaceLabOnKind -count=1 -timeout 15m -v ./internal/labs/
 
 echo "== cluster runner against kind (and an aws lab's workspace and terraform pod cannot reach IMDS)"
 CRUCIBLE_TEST_KUBECONFIG="$root/.local/kind/kubeconfig" CRUCIBLE_TEST_PROBE_IP="$probe_ip" CRUCIBLE_TEST_API_IP="$api_ip" \

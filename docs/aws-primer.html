@@ -1219,7 +1219,8 @@ reply: VPC route 192.168.0.0/16 → TGW → VPN attachment → tunnel → office
         <li><strong>Reaching a pod:</strong> pods don't listen on the node's ports by themselves; an ingress controller bridges that.</li>
         <li><strong>Cost:</strong> it comes with k3s, so there's no ALB and no ACM certificate.</li>
       </ul>
-      <p><strong>What it doesn't do:</strong> no sign-in, no WAF, and no real load balancing with one replica. Locally there's no Traefik at all.</p>
+      <p><strong>Does it do anything else?</strong> On an <code>--access ssm</code> install, yes: it also serves the Gateway API routes for labs' web UIs. Its Gateway provider answers <code>*.lab.localhost</code> through the Gateway <code>crucible-labs</code>, and before passing a request on it asks Crucible whether this browser may see that lab (forwardAuth). See <a href="deploy-architecture.html#lab-web">lab web UIs</a>.</p>
+      <p><strong>What it doesn't do:</strong> no sign-in of its own (for lab web UIs it asks Crucible), no WAF, and no real load balancing with one replica. Locally there's no Traefik at all.</p>
       <aside class="note crucible"><b class="lab">In Crucible</b><p>With an ALB or a Cloudflare Tunnel in front, Traefik stays as the router inside the cluster, but its certificate job moves to the front door.</p></aside>
     </div>
   </article>

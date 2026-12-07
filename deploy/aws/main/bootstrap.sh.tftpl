@@ -58,6 +58,25 @@ spec:
             permanent: true
 YAML
 %{ endif ~}
+%{ if lab_web ~}
+# Lab web: Traefik's Gateway provider serves Crucible's Gateway crucible-labs (its chart, labWeb.domain); the chart's
+# GatewayClass traefik comes with it, its default Gateway doesn't. k3s keeps one HelmChartConfig per chart, which is
+# why lab_web needs access = ssm (public writes the one above).
+cat > /var/lib/rancher/k3s/server/manifests/traefik-config.yaml <<'YAML'
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    providers:
+      kubernetesGateway:
+        enabled: true
+    gateway:
+      enabled: false
+YAML
+%{ endif ~}
 
 # Sysbox: AWS lab workspace pods run dockerd in a sysbox pod, never a privileged pod (spec §8.2, §14).
 # k3s reads config-v3.toml.tmpl (containerd 2.x) at start; the base template keeps every k3s default.
@@ -153,6 +172,13 @@ kubectl -n crucible create secret generic crucible-secrets \
   --from-literal=POSTGRES_PASSWORD="$(param db_password)" \
   --from-literal=git-credentials="$(param git_credentials)" \
   --dry-run=client -o yaml | kubectl apply -f -
+%{ if lab_web ~}
+# Lab web: the chart's Gateway needs the Gateway API CRDs, which k3s's traefik-crd chart installs a little after k3s
+# starts. `kubectl wait` fails at once on a CRD that doesn't exist yet, so first wait for it to appear (5 minutes).
+for _ in $(seq 60); do kubectl get crd gateways.gateway.networking.k8s.io >/dev/null 2>&1 && break; sleep 5; done
+kubectl wait --for=condition=established crd/gateways.gateway.networking.k8s.io --timeout=60s || {
+  echo "the Gateway API CRDs aren't installed yet (k3s's traefik-crd chart), and lab web needs them: run crucible aws deploy again in a few minutes" >&2; exit 1; }
+%{ endif ~}
 helm upgrade --install crucible oci://ghcr.io/platform-infra-org/charts/crucible --version "$${version#v}" -n crucible \
   --set-string image.pullSecret=ghcr-pull --set-string host="$${HOST-$DOMAIN}" --set-string publicURL="$${PUBLIC_URL:-https://$DOMAIN}" \
   --set tls.enabled="$${TLS_ENABLED:-true}" \

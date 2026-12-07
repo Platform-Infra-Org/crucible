@@ -25,13 +25,15 @@ func (a ResourcePair) add(b ResourcePair) ResourcePair {
 // Capacity is Crucible's cluster as read just now (spec 2026-12-01 §9). Free = Allocatable − Labs − Crucible − System,
 // never below zero. HostedRunning and HostedMax come from the database, not the cluster.
 type Capacity struct {
-	Allocatable   ResourcePair `json:"allocatable"` // Ready, schedulable nodes
-	Labs          ResourcePair `json:"labs"`        // requests in the quotas of lab-* namespaces (hosted and aws labs)
-	Crucible      ResourcePair `json:"crucible"`    // requests of the pods in Crucible's own namespace
-	System        ResourcePair `json:"system"`      // the operator's reserve for k3s's own pods
-	Free          ResourcePair `json:"free"`
-	HostedRunning int          `json:"hosted_running"`
-	HostedMax     int          `json:"hosted_max"`
+	Allocatable      ResourcePair `json:"allocatable"` // Ready, schedulable nodes
+	Labs             ResourcePair `json:"labs"`        // requests in the quotas of lab-* namespaces (hosted and aws labs)
+	Crucible         ResourcePair `json:"crucible"`    // requests of the pods in Crucible's own namespace
+	System           ResourcePair `json:"system"`      // the operator's reserve for k3s's own pods
+	Free             ResourcePair `json:"free"`
+	HostedRunning    int          `json:"hosted_running"` // vCluster labs
+	HostedMax        int          `json:"hosted_max"`
+	NamespaceRunning int          `json:"namespace_running"`
+	NamespaceMax     int          `json:"namespace_max"`
 }
 
 // DefaultSystemReserve is CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE unset: k3s's own pods.
@@ -146,9 +148,9 @@ func CheckFit(r Resources, c Capacity) error {
 		fmtCPU(need.CPUMilli), fmtGi(need.MemoryBytes), fmtCPU(c.Free.CPUMilli), fmtGi(c.Free.MemoryBytes))
 }
 
-// AboveDefault: any part of the lab's size is more than a lab that sets none, so an approver decides.
-func AboveDefault(r Resources) bool {
-	d := DefaultResources()
+// AboveDefault: any part of the lab's size is more than a lab of its kind that sets none, so an approver decides.
+func AboveDefault(r Resources, namespaceOnly bool) bool {
+	d := DefaultResourcesFor(namespaceOnly)
 	return r.CPU.Cmp(d.CPU) > 0 || r.Memory.Cmp(d.Memory) > 0 || r.CPULimit.Cmp(d.CPULimit) > 0 ||
 		r.MemoryLimit.Cmp(d.MemoryLimit) > 0 || r.Storage.Cmp(d.Storage) > 0 || r.Pods > d.Pods
 }
@@ -177,6 +179,7 @@ func viewOf(r Resources) ResourcesView {
 // CapacityView is what the lobby and an approver see of a hosted lab's size: what it asks for beside the per-lab
 // ceiling, whether its reservation fits what is free now, and (for those who may approve it) the cluster itself.
 type CapacityView struct {
+	Isolation    string        `json:"isolation"` // vcluster | namespace: which kind of hosted lab this is, before it starts
 	Requested    ResourcesView `json:"requested"`
 	Ceiling      ResourcesView `json:"ceiling"`
 	Cluster      *Capacity     `json:"cluster,omitempty"`

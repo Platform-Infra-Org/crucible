@@ -1,6 +1,6 @@
 id: forge-401
 title: "Forge 401: Cloud Heat"
-description: One AWS lab. make cluster-check runs it in dry-run mode; a sandbox account runs it for real (docs/runbooks/aws.md).
+description: An AWS lab, and a lab on Crucible's own cluster with a page to open in the browser. make cluster-check runs both on kind (the AWS lab in dry-run mode); a sandbox account runs the AWS lab for real (docs/runbooks/aws.md).
 maintainers: [senior@crucible.local]
 progression: free
-modules: [01-cloud-heat]
+modules: [01-cloud-heat, 02-web-heat]

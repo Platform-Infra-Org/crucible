@@ -1,6 +1,7 @@
 {{- if and .Values.clusterLabs.unsafePrivileged (not .Values.clusterLabs.iUnderstandPrivilegedLabsAreUnsafe) }}
 {{- fail "clusterLabs.unsafePrivileged runs lab pods privileged (dev/kind only). Also set clusterLabs.iUnderstandPrivilegedLabsAreUnsafe=true to confirm." }}
 {{- end }}
+{{- $labWeb := include "crucible.labWebHost" . }}{{/* lab web's domain, no port; "" when off */}}
 apiVersion: v1
 kind: ServiceAccount
 metadata: { name: crucible, namespace: {{ .Release.Namespace }} }
@@ -43,17 +44,28 @@ rules:
   {{- if .Values.hostedClusterLabs.enabled }}
   - apiGroups: [""]
     resources: [serviceaccounts]
-    verbs: [create]               # hosted cluster labs: the lab's vcluster-installer account
+    verbs: [create]               # hosted cluster labs: the lab's vcluster-installer account, or a namespace lab's lab account
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [rolebindings]
-    verbs: [create]               # ... bound to crucible-vcluster in its own namespace (admission checks every field)
+    verbs: [create]               # ... bound to crucible-vcluster or crucible-lab-namespace in its own namespace (admission checks every field)
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterroles]
     verbs: [bind]                 # binding a role needs bind on it, as Crucible holds none of its rules
-    resourceNames: [crucible-vcluster]
+    resourceNames: [crucible-vcluster, crucible-lab-namespace]
   - apiGroups: [""]
     resources: [nodes, resourcequotas]
     verbs: [list]                 # hosted cluster labs: the room on the cluster (capacity.go); neither holds secrets
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get, list]            # hosted cluster labs: what a lab's pods use now (usage.go); numbers only
+  {{- end }}
+  {{- if $labWeb }}
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [create, get, delete]  # lab web: a route per web entry (labweb.go), in lab-* only (admission below)
+  - apiGroups: [traefik.io]
+    resources: [middlewares]
+    verbs: [create, get, delete]  # lab web: the lab's forwardAuth middleware lab-web-auth
   {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -83,6 +95,10 @@ spec:
       {{- if .Values.hostedClusterLabs.enabled }}
       - { apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [serviceaccounts] }
       - { apiGroups: [rbac.authorization.k8s.io], apiVersions: [v1], operations: [CREATE], resources: [rolebindings] }
+      {{- end }}
+      {{- if $labWeb }}
+      - { apiGroups: [gateway.networking.k8s.io], apiVersions: [v1], operations: [CREATE, DELETE], resources: [httproutes] }
+      - { apiGroups: [traefik.io], apiVersions: [v1alpha1], operations: [CREATE, DELETE], resources: [middlewares] }
       {{- end }}
   matchConditions:
     - name: crucible-api-only
@@ -116,8 +132,13 @@ spec:
     {{- if .Values.hostedClusterLabs.enabled }}
     # lab-* only, never crucible-estimates (which the namespace rule above admits with aws labs): a pod run as the
     # installer there could read the plan runs' secrets.
-    - expression: "request.resource.resource != 'serviceaccounts' || (request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer')"
-      message: crucible serve may only create the service account vcluster-installer, in a lab-<id> namespace
+    - expression: "request.resource.resource != 'serviceaccounts' || (request.namespace.startsWith('lab-') && object.metadata.name in ['vcluster-installer', 'lab'])"
+      message: crucible serve may only create the service accounts vcluster-installer and lab, in a lab-<id> namespace
+    {{- end }}
+    {{- if $labWeb }}
+    # lab-* only, never crucible-estimates: the hostname guard (crucible-lab-web-route) watches lab-* namespaces.
+    - expression: "!(request.resource.resource in ['httproutes', 'middlewares']) || request.namespace.startsWith('lab-')"
+      message: crucible serve may only create a lab's web routes and middleware in its lab-<id> namespace
     {{- end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -128,9 +149,10 @@ spec:
   validationActions: [Deny]
 {{- if .Values.hostedClusterLabs.enabled }}
 ---
-# Hosted cluster labs: the one role binding Crucible may create. A policy of its own that matches only role bindings:
-# the API server type-checks roleRef and subjects against every kind a policy matches, and in crucible-labs-only each
-# other kind would carry a warning.
+# Hosted cluster labs: the two role bindings Crucible may create, each for its own lab-<id> namespace's account: a
+# vCluster lab's vcluster-installer to crucible-vcluster, a namespace lab's lab to crucible-lab-namespace. A policy of its
+# own that matches only role bindings: the API server type-checks roleRef and subjects against every kind a policy
+# matches, and in crucible-labs-only each other kind would carry a warning.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata: { name: crucible-lab-installer-binding }
@@ -142,14 +164,17 @@ spec:
   matchConditions:
     - name: crucible-api-only
       expression: "request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:crucible'"
+  variables:
+    - name: role   # the one role each binding name may point at; '' for any other name
+      expression: "object.metadata.name == 'vcluster-installer' ? 'crucible-vcluster' : object.metadata.name == 'lab' ? 'crucible-lab-namespace' : ''"
   validations:
     - expression: >-
-        request.namespace.startsWith('lab-') && object.metadata.name == 'vcluster-installer' &&
-        object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'crucible-vcluster' &&
+        request.namespace.startsWith('lab-') && variables.role != '' &&
+        object.roleRef.kind == 'ClusterRole' && object.roleRef.name == variables.role &&
         has(object.subjects) && size(object.subjects) == 1 &&
-        object.subjects[0].kind == 'ServiceAccount' && object.subjects[0].name == 'vcluster-installer' &&
+        object.subjects[0].kind == 'ServiceAccount' && object.subjects[0].name == object.metadata.name &&
         has(object.subjects[0].namespace) && object.subjects[0].namespace == request.namespace
-      message: crucible serve may only bind crucible-vcluster to a lab-<id> namespace's own vcluster-installer
+      message: crucible serve may only bind crucible-vcluster to a lab-<id> namespace's own vcluster-installer, or crucible-lab-namespace to its own lab
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -204,6 +229,49 @@ rules:
     resources: [deployments]
     verbs: [create, delete]
 ---
+# Namespace-only hosted labs (isolation: namespace; internal/labs hosted_objects.go): what a lab's own account `lab`
+# holds, granted by the RoleBinding `lab` in its lab-<id> namespace only (never a ClusterRoleBinding), so it never reaches
+# past that namespace. The trainee's toolbox and the lab's charts run as it. Verbs are spelled out: a "*" on roles would
+# carry escalate and bind, and Kubernetes' escalation check (nobody grants what they don't hold) is the fence on roles.
+# Read only: endpoints (hand-written ones behind a selectorless Service would steer the lab web proxy anywhere,
+# CVE-2021-25740), quotas and limits (raising one would widen the fence), NetworkPolicies (policies add up: one more could
+# open the lab's pods past lab-default-deny) and Ingresses (one could claim a hostname). Nothing in
+# gateway.networking.k8s.io or traefik.io, for the same reason.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: crucible-lab-namespace }
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, pods/exec, pods/attach, pods/portforward, services, configmaps, secrets, persistentvolumeclaims, serviceaccounts]
+    verbs: [get, list, watch, create, update, patch, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [endpoints, events, resourcequotas, limitranges]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, deployments/scale, statefulsets, statefulsets/scale, replicasets, replicasets/scale, daemonsets]
+    verbs: [get, list, watch, create, update, patch, delete, deletecollection]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch, create, update, patch, delete, deletecollection]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch, create, update, patch, delete, deletecollection]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch, create, update, patch, delete, deletecollection]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete, deletecollection]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [get, list, watch, create, update, patch, delete, deletecollection]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies, ingresses]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+---
 # Hosted cluster labs: the API server's address (default/kubernetes), the one host endpoint a lab's control pods may
 # reach (the lab-control-api NetworkPolicy). Reads are not admission-checked, so the grant names the one object.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -239,9 +307,11 @@ subjects:
   - { kind: ServiceAccount, name: crucible, namespace: {{ .Release.Namespace }} }
 ---
 # Hosted cluster labs: the crucible.io/part label opens the host API to a pod (lab-control-api). In a lab-* namespace
-# only Crucible (on the installer pod) and the ReplicaSet controller (the vCluster's Deployment) may put it on a pod, so a
-# trainee's pod synced from the vCluster can never claim it. Anyone may keep it unchanged (the kubelet's status
-# updates). Every user, unlike crucible-labs-only; every pod subresource, since pods/status can change labels too.
+# only Crucible (on the installer pod, or a namespace lab's toolbox) and the ReplicaSet controller (the vCluster's
+# Deployment) may put it on a pod, so a trainee's pod synced from the vCluster can never claim it. Anyone may keep it
+# unchanged (the kubelet's status updates). Every user, unlike crucible-labs-only; every pod subresource, since
+# pods/status can change labels too. A namespace lab's trainee, who may write Deployments, can get it onto a pod through
+# the controllers: that pod reaches the API server with only the lab's own rights, as their toolbox already does.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata: { name: crucible-lab-control-label }
@@ -268,6 +338,188 @@ metadata: { name: crucible-lab-control-label }
 spec:
   policyName: crucible-lab-control-label
   validationActions: [Deny]
+---
+# Hosted cluster labs: a Service's externalIPs make kube-proxy capture traffic to those addresses from every pod on the
+# node, Crucible's included (CVE-2020-8554). In a lab-* namespace no Service may carry them, nor be of type ExternalName:
+# as a lab web route's backend, Traefik would follow it to any name, Crucible's or the cloud's included. Everyone, like
+# the label guard: a namespace lab's trainee writes Services directly, and a vCluster syncs its Services out.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: crucible-lab-external-ips }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [services] }
+  matchConditions:
+    - name: lab-namespaces
+      expression: "request.namespace.startsWith('lab-')"
+  validations:
+    - expression: "!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0"
+      message: a lab's Service may not set externalIPs
+    - expression: "!has(object.spec.type) || object.spec.type != 'ExternalName'"
+      message: a lab's Service may not be of type ExternalName (as a lab web route's backend it would send the proxy to any address)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: crucible-lab-external-ips }
+spec:
+  policyName: crucible-lab-external-ips
+  validationActions: [Deny]
+---
+# Hosted cluster labs: k3s's Traefik reads routing objects from every namespace, not only through Crucible's Gateway. In
+# a lab-* namespace nobody may create or change one, cluster admins included: a Gateway of its own (its own listeners,
+# past allowedRoutes), Traefik's IngressRoute (any hostname, no sign-in), IngressRouteTCP (HostSNI(`*`) on :80 runs
+# before every HTTP router, so it takes the whole entrypoint), a TLSStore or TLSOption named default (the install's
+# certificate and TLS settings), and the same in Traefik v2's traefik.containo.us. With lab web on, Crucible's own HTTP
+# route and forwardAuth objects pass here, and the lab web guard limits them to Crucible. RBAC grants a lab none of
+# these and a vCluster syncs none out; this is the fence behind it. Not deletes, nor status subresources.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: crucible-lab-routes }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [gateway.networking.k8s.io, traefik.io, traefik.containo.us], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: ["*"] }
+      - { apiGroups: [networking.k8s.io], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [ingresses] }
+  matchConditions:
+    - name: lab-namespaces
+      expression: "request.namespace.startsWith('lab-')"
+  validations:
+    - expression: {{ if $labWeb }}"request.resource.group in ['gateway.networking.k8s.io', 'traefik.io', 'networking.k8s.io'] && request.resource.resource in ['httproutes', 'middlewares', 'ingresses']"{{ else }}"false"{{ end }}
+      message: a lab namespace takes no other routing objects (Gateways, Traefik's IngressRoutes, TCP and UDP routes, TLS stores and options); only Crucible's lab web route opens a lab
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: crucible-lab-routes }
+spec:
+  policyName: crucible-lab-routes
+  validationActions: [Deny]
+---
+# Hosted cluster labs: Crucible runs a lab's checks and terminals in its pod `lab`, so in a lab-* namespace only Crucible
+# may create that pod or change it (its image, its containers, an ephemeral container, an owner that adopts it). A
+# namespace lab's trainee, who may write pods, could otherwise put a pod of their own in its place and forge the checks.
+# The kubelet's status updates go to pods/status and the scheduler's to pods/binding, which this doesn't match; nor
+# does deleting it, which only takes away the lab's own tools.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: crucible-lab-toolbox }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods, pods/ephemeralcontainers] }
+  matchConditions:
+    - name: lab-pod
+      expression: "request.namespace.startsWith('lab-') && object.metadata.name == 'lab'"
+  validations:
+    - expression: "request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:crucible'"
+      message: only Crucible may create or change a lab's pod lab
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: crucible-lab-toolbox }
+spec:
+  policyName: crucible-lab-toolbox
+  validationActions: [Deny]
+{{- if $labWeb }}
+---
+# Lab web (spec 2026-12-06 §2.3): an HTTPRoute, a Traefik Middleware or an Ingress decides where a hostname's traffic
+# goes, so in a lab-* namespace only Crucible creates or changes one; everyone else is refused, cluster admins included.
+# A namespace lab's trainee holds none of these rights, and a vCluster never syncs an Ingress out (vcluster-values.yaml),
+# so this is the fence behind RBAC. Not deletes (the namespace's own deletion takes them), and not a route's status,
+# which Traefik writes through a subresource this doesn't match.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: crucible-lab-web }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [gateway.networking.k8s.io], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [httproutes] }
+      - { apiGroups: [traefik.io], apiVersions: [v1alpha1], operations: [CREATE, UPDATE], resources: [middlewares] }
+      - { apiGroups: [networking.k8s.io], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [ingresses] }
+  matchConditions:
+    - name: lab-namespaces
+      expression: "request.namespace.startsWith('lab-')"
+  validations:
+    - expression: "request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:crucible'"
+      message: only Crucible may route traffic into a lab (HTTPRoutes, Middlewares and Ingresses in lab-* namespaces)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: crucible-lab-web }
+spec:
+  policyName: crucible-lab-web
+  validationActions: [Deny]
+---
+# Lab web: a route in lab-<id> may claim only that lab's hostnames, <name>-<id>.<domain> (one label before -<id>), and
+# attach only to Crucible's Gateway. Everyone, Crucible and cluster admins included. A route without hostnames would
+# take every name under the listener's *.<domain>, so one is required. A policy of its own that matches only HTTPRoutes:
+# the API server type-checks spec.hostnames and spec.parentRefs against every kind a policy matches.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: crucible-lab-web-route }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [gateway.networking.k8s.io], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [httproutes] }
+  matchConditions:
+    - name: lab-namespaces
+      expression: "request.namespace.startsWith('lab-')"
+  variables:
+    - name: suffix   # -<id>.<domain>
+      expression: "'-' + request.namespace.substring(4) + '.{{ $labWeb }}'"
+  validations:
+    - expression: >-
+        has(object.spec.hostnames) && size(object.spec.hostnames) > 0 &&
+        object.spec.hostnames.all(h, h.endsWith(variables.suffix) && size(h) > size(variables.suffix) &&
+          !h.substring(0, size(h) - size(variables.suffix)).contains('.'))
+      message: a lab's route may claim only its own hostnames, <name>-<id>.{{ $labWeb }}
+    - expression: >-
+        !has(object.spec.parentRefs) || object.spec.parentRefs.all(p,
+          p.name == 'crucible-labs' && has(p.namespace) && p.namespace == '{{ .Release.Namespace }}' &&
+          (!has(p.group) || p.group == 'gateway.networking.k8s.io') && (!has(p.kind) || p.kind == 'Gateway'))
+      message: a lab's route may attach only to the Gateway {{ .Release.Namespace }}/crucible-labs
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: crucible-lab-web-route }
+spec:
+  policyName: crucible-lab-web-route
+  validationActions: [Deny]
+---
+# Lab web: in a namespace whose routes the Gateway admits, only Kubernetes' endpoint, EndpointSlice and EndpointSlice
+# mirroring controllers write Endpoints and EndpointSlices (by their own accounts with k3s's per-controller credentials,
+# else as the controller manager). A hand-written one behind a selectorless Service would point a lab's route at another
+# lab or at Crucible (CVE-2021-25740). This also refuses a vCluster's syncer, so a selectorless Service inside a vCluster
+# lab with web entries gets no host endpoints (docs/user/authors/cluster-labs.md). Not deletes: the namespace's deletion.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: crucible-lab-web-endpoints }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector: { matchLabels: { crucible.io/lab-web: "true" } }
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [endpoints] }
+      - { apiGroups: [discovery.k8s.io], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [endpointslices] }
+  validations:
+    - expression: >-
+        request.userInfo.username in ['system:serviceaccount:kube-system:endpoint-controller',
+          'system:serviceaccount:kube-system:endpointslice-controller',
+          'system:serviceaccount:kube-system:endpointslicemirroring-controller', 'system:kube-controller-manager']
+      message: in a lab with web UIs only Kubernetes' endpoint controllers may write Endpoints and EndpointSlices
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: crucible-lab-web-endpoints }
+spec:
+  policyName: crucible-lab-web-endpoints
+  validationActions: [Deny]
+{{- end }}
 {{- end }}
 {{- if .Values.awsLabs.enabled }}
 ---

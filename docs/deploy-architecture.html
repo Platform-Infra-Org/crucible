@@ -826,7 +826,7 @@ body { margin: 0; }
     <div class="figure">
       <svg viewBox="0 0 1100 600" role="img" aria-labelledby="d4t d4d">
         <title id="d4t">Inside the node</title>
-        <desc id="d4d">Traefik routes HTTPS to the crucible Deployment, which uses Postgres and a backup CronJob. Crucible creates plan pods in crucible-estimates and workspace and terraform pods in each AWS lab namespace; with hosted cluster labs on, a hosted lab's namespace holds the vCluster installer, the vCluster and the pods synced out of it, and the toolbox. Every lab namespace is fenced by a NetworkPolicy, quotas and Pod Security baseline. RBAC and an admission policy confine the service account.</desc>
+        <desc id="d4d">Traefik routes HTTPS to the crucible Deployment, which uses Postgres and a backup CronJob. Crucible creates plan pods in crucible-estimates and workspace and terraform pods in each AWS lab namespace; with hosted cluster labs on, a hosted lab's namespace holds the vCluster installer, the vCluster and the pods synced out of it, and the toolbox (a namespace lab's holds the toolbox and the lab's own pods). Every lab namespace is fenced by a NetworkPolicy, quotas and Pod Security baseline. RBAC and an admission policy confine the service account.</desc>
         <rect class="zone" x="10" y="10" width="1080" height="580" rx="14"/>
         <text class="zl" x="30" y="38">THE EC2 NODE · k3s, one node, sysbox runtime</text>
 
@@ -1204,7 +1204,7 @@ body { margin: 0; }
         <tbody>
           <tr><th scope="row">Laptop (<code>local</code>)</th><td>The trainee's Docker</td><td>Their crucible agent</td><td>Self-reported, optional review</td><td>Free</td></tr>
           <tr><th scope="row">Cluster (<code>cluster</code>)</th><td>The trainee's own Kubernetes cluster, in the toolbox image</td><td>Their agent, with their kubeconfig (<code>crucible agent cluster up</code> makes a kind cluster)</td><td>Run on the cluster by Crucible</td><td>Free</td></tr>
-          <tr><th scope="row">Cluster, hosted (<code>hostedClusterLabs</code>)</th><td>A vCluster in <code>lab-&lt;id&gt;</code> on Crucible's node, with the toolbox pod beside it</td><td>The browser terminal, into the toolbox pod</td><td>Run in the toolbox by Crucible</td><td>Free: the node is a fixed cost</td></tr>
+          <tr><th scope="row">Cluster, hosted (<code>hostedClusterLabs</code>)</th><td>A vCluster in <code>lab-&lt;id&gt;</code> on Crucible's node, with the toolbox pod beside it; or, for <code>isolation: namespace</code>, the charts straight in <code>lab-&lt;id&gt;</code></td><td>The browser terminal, into the toolbox pod</td><td>Run in the toolbox by Crucible</td><td>Free: the node is a fixed cost</td></tr>
           <tr><th scope="row">Terraform (<code>runtime: terraform</code>, <code>cloud: aws</code>)</th><td>Real resources in the lab account (ours: the same account); the workspace and Terraform pods on the node</td><td>The browser terminal, into the workspace pod</td><td>Run server-side in the workspace</td><td class="money">Estimated, approved, metered, billed</td></tr>
         </tbody>
       </table>
@@ -1214,38 +1214,50 @@ body { margin: 0; }
     <p>Off by default. <code>hosted_cluster_labs = true</code> in <code>crucible.tfvars</code> sets the chart's
       <code>hostedClusterLabs.enabled</code>, which needs <code>clusterLabs.enabled</code> and a toolbox image. Each lab
       gets a vCluster, a whole Kubernetes API of its own, inside one <code>lab-&lt;id&gt;</code> namespace, so a trainee can be
-      cluster admin there and still touch nothing else on the node. Crucible creates, in order:</p>
+      cluster admin there and still touch nothing else on the node. A lab whose <code>lab.yaml</code> sets
+      <code>cluster.isolation: namespace</code> gets no vCluster: its charts install straight into <code>lab-&lt;id&gt;</code>
+      on Crucible's cluster, and the trainee has rights in that namespace only. Crucible creates, in order (the rows
+      marked <i>vCluster</i> or <i>namespace</i> are for that kind only):</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th scope="col">Object in <code>lab-&lt;id&gt;</code></th><th scope="col">What it does</th></tr></thead>
         <tbody>
           <tr><th scope="row">Namespace, quotas <code>lab-quota</code> and <code>lab-reserved-priorities</code>, limits <code>lab-limits</code></th><td>Labelled <code>crucible.io/lab</code>, Pod Security baseline always (no privileged, <code>hostNetwork</code> or <code>hostPath</code> pod, even on a dev cluster). No pod may run at <code>crucible-platform</code> or a system priority (a quota of zero pods at those classes, in every <code>lab-*</code> namespace). At most 40 pods, 0.75 CPU and 2 GiB requested, 8 CPU and 8 GiB of limits, 10 GiB of volumes; no <code>LoadBalancer</code> or <code>NodePort</code> services, which would open a port on the node.</td></tr>
           <tr><th scope="row">NetworkPolicies <code>lab-default-deny</code>, <code>lab-control-api</code></th><td>Pods talk to each other, DNS and the internet, never private ranges or the metadata service once the policy applies. A new pod is unpoliced for its first 2 to 3 seconds; Crucible's installer and toolbox wait that out; the vCluster's own pod <code>vc</code> and the pods made inside the vCluster don't. In that window such a pod could reach another lab's pod, the node, or the host's Kubernetes API without credentials; the metadata service answers it no token, because the node's hop limit is 1 (<a href="#imds">IMDS</a>). Only pods labelled <code>crucible.io/part=control</code> may also reach the Kubernetes API, at the one address read from <code>default/kubernetes</code>.</td></tr>
-          <tr><th scope="row">ServiceAccount and RoleBinding <code>vcluster-installer</code></th><td>The installer's identity, bound to ClusterRole <code>crucible-vcluster</code> in this namespace only.</td></tr>
-          <tr><th scope="row">Pod <code>vcluster-installer</code></th><td>Runs <code>helm upgrade --install</code> of the vCluster chart baked into the toolbox image; the chart adds the vCluster's own account, Role, services, secrets and its Deployment <code>vc</code>.</td></tr>
-          <tr><th scope="row">Pod <code>lab</code></th><td>The toolbox, with its own writable copy of the vCluster's kubeconfig (pointed at the lab's namespace) and no token for the host. The browser terminal and the checks run here; Crucible installs the lab's charts into the vCluster from it.</td></tr>
+          <tr><th scope="row">ServiceAccount and RoleBinding <code>vcluster-installer</code> (vCluster)</th><td>The installer's identity, bound to ClusterRole <code>crucible-vcluster</code> in this namespace only.</td></tr>
+          <tr><th scope="row">Pod <code>vcluster-installer</code> (vCluster)</th><td>Runs <code>helm upgrade --install</code> of the vCluster chart baked into the toolbox image; the chart adds the vCluster's own account, Role, services, secrets and its Deployment <code>vc</code>.</td></tr>
+          <tr><th scope="row">Pod <code>lab</code> (vCluster)</th><td>The toolbox, with its own writable copy of the vCluster's kubeconfig (pointed at the lab's namespace) and no token for the host. The browser terminal and the checks run here; Crucible installs the lab's charts into the vCluster from it.</td></tr>
+          <tr><th scope="row">ServiceAccount and RoleBinding <code>lab</code> (namespace)</th><td>The lab's own identity, bound to ClusterRole <code>crucible-lab-namespace</code> in this namespace only. The trainee and the lab's charts act as it.</td></tr>
+          <tr><th scope="row">Pod <code>lab</code> (namespace)</th><td>The toolbox, running as <code>lab</code> with its token mounted and labelled <code>crucible.io/part=control</code>, so it may reach the Kubernetes API. At start it writes <code>/tmp/kubeconfig</code> (mode 600): server <code>https://kubernetes.default.svc</code>, the token's CA, the token file itself (so the token can rotate), namespace <code>lab-&lt;id&gt;</code>; it is ready once that is in place. Crucible installs the lab's charts into <code>lab-&lt;id&gt;</code> from it, as <code>lab</code>; a chart that makes something the role doesn't allow fails with Kubernetes' own <i>forbidden</i>.</td></tr>
         </tbody>
       </table>
     </div>
     <div class="cols">
       <div><h3>Who holds which rights</h3><ul>
-        <li><b>Crucible</b> (<code>crucible-labs</code>) gains only: create service accounts and role bindings, and <code>bind</code> on <code>crucible-vcluster</code>, plus reading the one endpoint <code>default/kubernetes</code>, and, to see the room on the node, <code>list</code> on nodes and resource quotas (neither holds secrets) and on pods in its own namespace only (Role <code>crucible-capacity</code>). No write right changes for that. The admission policy <code>crucible-labs-only</code> lets it create a service account only named <code>vcluster-installer</code>, and <code>crucible-lab-installer-binding</code> a role binding only named <code>vcluster-installer</code>, pointing at <code>crucible-vcluster</code>, for that namespace's <code>vcluster-installer</code> alone, always in a <code>lab-*</code> namespace (never <code>crucible-estimates</code>).</li>
+        <li><b>Crucible</b> (<code>crucible-labs</code>) gains only: create service accounts and role bindings, and <code>bind</code> on <code>crucible-vcluster</code> and <code>crucible-lab-namespace</code>, plus reading the one endpoint <code>default/kubernetes</code>, and, to see the room on the node, <code>list</code> on nodes and resource quotas (neither holds secrets) and on pods in its own namespace only (Role <code>crucible-capacity</code>). No write right changes for that. The admission policy <code>crucible-labs-only</code> lets it create a service account only named <code>vcluster-installer</code> or <code>lab</code>, and <code>crucible-lab-installer-binding</code> a role binding of two shapes only: <code>vcluster-installer</code> pointing at <code>crucible-vcluster</code> for that namespace's <code>vcluster-installer</code> alone, or <code>lab</code> pointing at <code>crucible-lab-namespace</code> for that namespace's <code>lab</code> alone, always in a <code>lab-*</code> namespace (never <code>crucible-estimates</code>).</li>
         <li><b>A caveat on secrets.</b> In a <code>lab-*</code> namespace Crucible can run a pod as the installer, so it could read that namespace's Secrets: its own lab's, nothing else. "Crucible never reads a secret" means Crucible's own code never does.</li>
         <li><b>The installer</b> holds <code>crucible-vcluster</code> in its namespace: the vCluster chart's own Role rules and what Helm needs to install it. RBAC lets it pass on only rights it holds, so the vCluster gets no more.</li>
         <li><b>The vCluster</b> runs pods in its namespace for the trainee's workloads, under the namespace's quota, limits and policies.</li>
+        <li><b>A namespace lab's account</b> <code>lab</code> holds <code>crucible-lab-namespace</code> in its namespace only: pods (logs, exec, attach, port-forward), services, config maps, secrets, volume claims, service accounts, the <code>apps</code> and <code>batch</code> workloads, autoscalers, disruption budgets, leases, and Roles and RoleBindings (Kubernetes lets nobody grant what they don't hold). It may only read endpoints, events, quotas, limits, NetworkPolicies, Ingresses and endpoint slices (hand-written endpoints behind a Service with no selector would steer the lab web proxy to any address), and has nothing in <code>gateway.networking.k8s.io</code> or <code>traefik.io</code>: one more NetworkPolicy could open its pods past <code>lab-default-deny</code> (policies add up), and an Ingress or route could claim a hostname.</li>
+        <li><b>No lab Service carries <code>externalIPs</code>.</b> kube-proxy would capture traffic to those addresses from every pod on the node, Crucible's included. The admission policy <code>crucible-lab-external-ips</code> refuses them in every <code>lab-*</code> namespace, whoever writes the Service: a namespace lab's trainee, or a vCluster syncing one out. It also refuses a Service of type <code>ExternalName</code>: as a <a href="#lab-web">lab web</a> route's backend it would send Traefik to any name, Crucible's or the cloud's included. The vCluster values also pin <code>sync.toHost.ingresses</code> off, so a vCluster never puts an Ingress on the host.</li>
+        <li><b>No routing object Traefik reads lands in a lab namespace.</b> k3s's Traefik reads routes from every namespace, not only through Crucible's Gateway: a Gateway of a lab's own would open listeners past the Gateway's namespace rule, an <code>IngressRoute</code> could claim any hostname with no sign-in in front, an <code>IngressRouteTCP</code> matching <code>HostSNI(`*`)</code> on port 80 runs before every HTTP router and would take the whole entrypoint (Crucible included), and a <code>TLSStore</code> or <code>TLSOption</code> named <code>default</code> would change the install's certificate or TLS settings. The admission policy <code>crucible-lab-routes</code> refuses creating or changing anything in <code>gateway.networking.k8s.io</code>, <code>traefik.io</code> (and Traefik v2's <code>traefik.containo.us</code>), and Ingresses, in every <code>lab-*</code> namespace, cluster admins included. With <a href="#lab-web">lab web</a> on, Crucible's own HTTPRoutes and Middlewares (and Ingresses) pass it, and <code>crucible-lab-web</code> then limits those to Crucible. No lab's role grants any of these and a vCluster syncs none out, so this is the fence behind RBAC.</li>
+        <li><b>Only Crucible makes or changes the pod <code>lab</code>.</b> Crucible runs the lab's checks and terminals there, so a namespace lab's trainee, who may write pods, must not put a pod of their own in its place. The admission policy <code>crucible-lab-toolbox</code> refuses anyone else creating or changing the pod <code>lab</code> in a <code>lab-*</code> namespace, ephemeral containers included. The kubelet's status updates are a separate subresource and pass. A trainee may still delete it, which only takes away their own tools.</li>
       </ul></div>
       <div><h3>The label guard</h3><p>The label <code>crucible.io/part</code> is what opens the Kubernetes API to a pod. The
         admission policy <code>crucible-lab-control-label</code> applies to everyone: in a <code>lab-*</code> namespace only
-        Crucible (on the installer pod) and the ReplicaSet controller (the vCluster's Deployment) may create a pod carrying it or add
+        Crucible (on the installer pod, or a namespace lab's toolbox) and the ReplicaSet controller (the vCluster's Deployment) may create a pod carrying it or add
         it to one. Anyone else may only leave it as it was. A trainee's pod synced out of the vCluster is refused with
-        <i>only Crucible may mark a lab pod as part of the lab's control plane</i>.</p></div>
+        <i>only Crucible may mark a lab pod as part of the lab's control plane</i>. A namespace lab's trainee, who may
+        write Deployments, can get the label onto a pod through the controllers; that pod reaches the API with only the
+        lab's own rights, as their toolbox already does.</p></div>
       <div><h3>Room on the node</h3><p>Labs can never crowd out Crucible or each other, in three ways. Each lab is held by
         its quota and limits (above): up to 0.75 CPU and 2 GiB requested unless its author sizes it. At most <code>hosted_cluster_max_labs</code>
         (Helm <code>hostedClusterLabs.maxLabs</code>, default 3) hosted labs run at once: the server counts them under a lock
         when one starts or is approved, labs being made, running or still being removed included (a request waiting for an
         approver holds none), and refuses the next with <i>Crucible's cluster is full
-        right now (3 labs running). Try again later, or pick a cluster of your own.</i> Labs on trainees' own clusters don't
-        count. And the API, Postgres and the backup job run at PriorityClass <code>crucible-platform</code> (value 1000000)
+        right now (3 labs running). Try again later, or pick a cluster of your own.</i> Labs with <code>isolation: namespace</code> (no vCluster; 250m and 512 MiB by default) are counted apart against
+        <code>hosted_cluster_max_namespace_labs</code> (Helm <code>hostedClusterLabs.maxNamespaceLabs</code>, default 8): a full set of one kind never
+        blocks the other. Labs on trainees' own clusters don't count. And the API, Postgres and the backup job run at PriorityClass <code>crucible-platform</code> (value 1000000)
         with Guaranteed QoS, so a lab pod can never keep them from scheduling, and under memory pressure lab pods go first. No lab
         pod may take that class or a system one: the quota <code>lab-reserved-priorities</code> allows zero such pods.</p>
         <p>On the default <code>t3a.xlarge</code> (4 vCPU, 16 GiB) three default labs fit: 4 vCPU less 0.5 for k3s and 0.75
@@ -1268,6 +1280,44 @@ body { margin: 0; }
           <li>A lab of the default size or smaller starts at once. A larger one waits for an approver, routed like a paid
             request; the request card shows its size, the ceiling and the node's room as meters.</li>
         </ul></div>
+    </div>
+    <h3 class="sub" id="lab-web">Lab web UIs</h3>
+    <p>A hosted lab may list web UIs its charts serve (<code>cluster.web</code>). Each opens on its own origin,
+      <code>&lt;name&gt;-&lt;id&gt;.&lt;domain&gt;</code>, through Traefik's Gateway API provider, and Traefik asks Crucible about every request
+      (forwardAuth). On by default with <code>access = ssm</code> (<code>lab_web</code>, domain <code>lab.localhost</code>, so the
+      one tunnel carries it); off on a public install, which would need wildcard DNS and a wildcard certificate. The chart's
+      <code>labWeb.domain</code> turns it on, and only together with <code>hostedClusterLabs.enabled</code>.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Object</th><th scope="col">Who makes it</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">HelmChartConfig <code>traefik</code> in <code>kube-system</code></th><td>the node's first boot</td><td>Turns on Traefik's Gateway provider (<code>providers.kubernetesGateway.enabled: true</code>), which brings the GatewayClass <code>traefik</code>, and leaves out the chart's default Gateway (<code>gateway.enabled: false</code>). k3s ships the Gateway API v1.2.1 CRDs with Traefik 3.3.6.</td></tr>
+          <tr><th scope="row">Gateway <code>crucible-labs</code> in <code>crucible</code></th><td>Crucible's chart</td><td>One listener <code>labs</code>: HTTP on port 8000 (Traefik's <code>web</code> entrypoint inside its pod, port 80 on the node), hostname <code>*.&lt;domain&gt;</code>. Routes attach only from namespaces labelled <code>crucible.io/lab-web: "true"</code>.</td></tr>
+          <tr><th scope="row">Label <code>crucible.io/lab-web</code> on <code>lab-&lt;id&gt;</code></th><td>Crucible, when it makes the namespace</td><td>Only for a lab with web entries.</td></tr>
+          <tr><th scope="row">Middleware <code>lab-web-auth</code></th><td>Crucible, after the lab's charts install</td><td>Traefik's forwardAuth to <code>http://crucible.crucible.svc.cluster.local/api/lab-web/auth</code>: the answer (401, 404, a 302 that sets the UI's own cookie, or 200) decides each request.</td></tr>
+          <tr><th scope="row">HTTPRoute <code>web-&lt;name&gt;</code>, one per entry</th><td>Crucible</td><td>Attaches to <code>crucible/crucible-labs</code>, claims <code>&lt;name&gt;-&lt;id&gt;.&lt;domain&gt;</code>, runs <code>lab-web-auth</code>, then sends to the lab's Service (in a vCluster lab, the one vCluster syncs out, <code>&lt;service&gt;-x-lab-&lt;id&gt;-x-vc</code>).</td></tr>
+          <tr><th scope="row">NetworkPolicy <code>lab-web</code></th><td>Crucible</td><td>Lets Traefik's pods (<code>app.kubernetes.io/name: traefik</code> in <code>labWeb.proxyNamespace</code>, default <code>kube-system</code>) reach the lab's pods, past <code>lab-default-deny</code>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>All but the first two go with the lab's namespace. The API's settings: <code>CRUCIBLE_LAB_WEB_DOMAIN</code> (from
+      <code>labWeb.domain</code>), <code>CRUCIBLE_LAB_WEB_AUTH_URL</code> and <code>CRUCIBLE_LAB_WEB_GATEWAY</code> (derived from the release
+      namespace), and <code>CRUCIBLE_LAB_WEB_PROXY_NAMESPACE</code> (<code>labWeb.proxyNamespace</code>).</p>
+    <div class="cols">
+      <div><h3>Rights</h3><p><code>crucible-labs</code> adds create, get and delete on <code>httproutes</code> and
+        <code>middlewares.traefik.io</code>; <code>crucible-labs-only</code> confines both to <code>lab-*</code> namespaces. A namespace lab's
+        <code>lab</code> holds nothing in either group, and only reads endpoints and endpoint slices.</p></div>
+      <div><h3>Three admission policies</h3><ul>
+        <li><code>crucible-lab-web</code>: in a <code>lab-*</code> namespace, only Crucible creates or changes an HTTPRoute, a Traefik Middleware
+          or an Ingress. Everyone else is refused, cluster admins included.</li>
+        <li><code>crucible-lab-web-route</code>: an HTTPRoute in <code>lab-&lt;id&gt;</code> must name at least one hostname, each
+          <code>&lt;name&gt;-&lt;id&gt;.&lt;domain&gt;</code> for that same id, and attach only to <code>crucible/crucible-labs</code>. This
+          binds Crucible too, so even a mistake in its code can't route one lab's name to another.</li>
+        <li><code>crucible-lab-web-endpoints</code>: in a namespace labelled <code>crucible.io/lab-web</code>, only Kubernetes' endpoint,
+          EndpointSlice and EndpointSlice-mirroring controllers write Endpoints and EndpointSlices. A hand-written one behind a Service with
+          no selector would point a lab's route at another lab or at Crucible (CVE-2021-25740). It also refuses a vCluster's syncer, so in a
+          vCluster lab with web entries a Service with no selector gets no endpoints on the host.</li>
+      </ul></div>
     </div>
   </section>
 

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: hearth
+description: A one-page web app for the Web Heat lab
+version: 0.1.0
+appVersion: "1.29"

@@ -1,0 +1,22 @@
+{{- with include "crucible.labWebHost" . }}
+# Lab web (spec 2026-12-06 §2.3): the one Gateway every lab's web routes attach to. Traefik's Gateway provider serves
+# it on its web entrypoint (port 8000 in the pod; a listener's port must equal its entrypoint's). Only namespaces
+# Crucible labels crucible.io/lab-web may attach routes, and the crucible-lab-web* admission policies (rbac.yaml) say
+# who writes them and which hostnames they may claim. Crucible's server makes each lab's routes (internal/labs labweb.go).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: { name: crucible-labs }
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: labs
+      protocol: HTTP
+      port: 8000
+      hostname: "*.{{ . }}"
+      allowedRoutes:
+        kinds: [{ group: gateway.networking.k8s.io, kind: HTTPRoute }]
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels: { crucible.io/lab-web: "true" }
+{{- end }}

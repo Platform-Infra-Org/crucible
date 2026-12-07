@@ -149,8 +149,35 @@ func TestAboveDefault(t *testing.T) {
 		{sized(func(r *content.LabResources) { r.Storage = "11Gi" }), true},
 		{sized(func(r *content.LabResources) { n := 41; r.Pods = &n }), true},
 	} {
-		if got := AboveDefault(tc.r); got != tc.want {
+		if got := AboveDefault(tc.r, false); got != tc.want {
 			t.Errorf("AboveDefault(%+v) = %v", tc.r, got)
 		}
+	}
+}
+
+func TestNamespaceLabDefaultsAndAboveDefault(t *testing.T) {
+	ns := func(f func(*content.LabResources)) Resources {
+		lr := &content.LabResources{}
+		f(lr)
+		return ResourcesOf(&content.Lab{Cluster: &content.ClusterLab{Isolation: "namespace", Resources: lr}})
+	}
+	d := ns(func(*content.LabResources) {})
+	if d.CPU.String() != "250m" || d.Memory.String() != "512Mi" || d.CPULimit.String() != "2" || d.MemoryLimit.String() != "2Gi" || d.Storage.String() != "5Gi" || d.Pods != 10 {
+		t.Fatalf("namespace defaults: %+v", d)
+	}
+	if v := DefaultResources(); v.CPU.String() != "750m" {
+		t.Fatal("DefaultResources stays the vCluster default")
+	}
+	if AboveDefault(d, true) || AboveDefault(DefaultResources(), false) {
+		t.Fatal("a default lab is never above its own default")
+	}
+	if !AboveDefault(DefaultResources(), true) { // a vCluster-sized lab is large for a namespace one
+		t.Fatal("750m is above the namespace default")
+	}
+	if !AboveDefault(ns(func(r *content.LabResources) { r.CPU = "300m" }), true) || !AboveDefault(ns(func(r *content.LabResources) { n := 11; r.Pods = &n }), true) {
+		t.Fatal("above the namespace default waits for an approver")
+	}
+	if AboveDefault(ns(func(r *content.LabResources) { r.CPU = "100m" }), true) {
+		t.Fatal("below the default is not above it")
 	}
 }

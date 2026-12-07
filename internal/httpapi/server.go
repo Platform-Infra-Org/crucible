@@ -94,6 +94,8 @@ func NewRouter(d Deps) chi.Router {
 		d.Sync.Trigger()
 		w.WriteHeader(http.StatusAccepted)
 	})
+	// Traefik's forwardAuth check for lab UIs: no Crucible session (the lab UI's own cookie), a GET that changes nothing.
+	r.Get("/api/lab-web/auth", d.Labs.LabWebAuth)
 	r.Get("/api/agent/ws", func(w http.ResponseWriter, r *http.Request) {
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		u, err := d.Auth.UserByAgentToken(r.Context(), tok)

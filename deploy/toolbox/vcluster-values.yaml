@@ -11,6 +11,10 @@ controlPlane:
 rbac:
   clusterRole: { enabled: false }
 sync:
+  toHost:
+    # The chart's default, pinned: a vCluster must never put an Ingress on the host, where it could claim a hostname
+    # on Crucible's proxy. Lab web UIs get their routes from Crucible only (spec 2026-12-06 §2.3).
+    ingresses: { enabled: false }
   fromHost:
     storageClasses: { enabled: false }
     csiDrivers: { enabled: false }

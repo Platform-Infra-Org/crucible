@@ -1,0 +1,18 @@
+id: web-heat
+runtime: cluster            # on Crucible's cluster: its own namespace, no virtual cluster, and a page you open in the browser
+ttl: 1h
+idle_timeout: 20m
+idle_warning: 5m
+cluster:
+  isolation: namespace
+  charts:
+    - {name: hearth, path: charts/hearth, timeout: 3m}
+  web:
+    - {name: hearth, service: hearth, port: 80}
+terminals:
+  - { name: shell }
+tasks:
+  - id: t1-open
+    instructions: tasks/01-open.md
+    check: { ready: [hearth] }
+    points: 2

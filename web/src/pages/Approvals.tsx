@@ -6,6 +6,7 @@ import { labStateWords } from '../lib/labState'
 import { SmithMark } from '../components/SmithMark'
 import { ErrorBox } from '../components/ErrorBox'
 import { ResourcesPanel } from '../components/ResourcesPanel'
+import { HostedLabs } from '../components/HostedLabs'
 import { Loader } from '../components/Loader'
 import { toast } from '../lib/alerts'
 import { hours, usd } from '../lib/money'
@@ -23,6 +24,7 @@ export function ApprovalsPage() {
       <ul className="approvals">
         {data.map((a) => <ApprovalCard key={a.kind + a.id} a={a} onDone={reload} />)}
       </ul>
+      <HostedLabs />
     </section>
   )
 }

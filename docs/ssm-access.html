@@ -291,6 +291,17 @@ crucible aws connect --region il-central-1</code></pre>
       <li><code>--port</code> is refused unless it is the port in Crucible's address. A different port breaks sign-in and saving, so leave it out.</li>
       <li>It refuses with a message if the node has no <code>crucible:public-url</code> tag (run <code>crucible aws up</code>), if the install has a public URL (open that instead), or if the plugin is missing.</li>
     </ul>
+    <h3 id="lab-web">A lab's web UI, through the same tunnel</h3>
+    <p>Some labs on Crucible's cluster come with a web UI, such as Argo CD. The lab page shows <b>Open Argo CD</b>, which opens an address like
+      <code>http://argocd-ab12cd34ef56.lab.localhost:18080/</code> in a new tab. Nothing more to run: browsers send every <code>*.localhost</code>
+      name to your own machine, so the request goes into the tunnel already open on port 18080. On the node, Traefik tells Crucible's address and
+      the lab's apart by the name, and asks Crucible whether you may see that lab before it passes the request on.</p>
+    <ul>
+      <li>Open it from the lab page each time you need it. The link works for a minute; after that the tab keeps working for 8 hours, until the lab ends, or until you lose access to it.</li>
+      <li>Typing the address by hand gives <code>Open this from your lab's page in Crucible.</code></li>
+      <li>Each UI is its own site: it never sees your Crucible sign-in, and Crucible never runs its scripts.</li>
+      <li>Operators: it needs <code>lab_web</code> (on by default here) and hosted cluster labs; see <a href="aws-deploy.html#lab-web">Lab web UIs</a>.</li>
+    </ul>
   </section>
 
   <section id="caveats" aria-labelledby="caveats-h">

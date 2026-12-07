@@ -735,6 +735,42 @@ EOF</code></pre></div>
         </ul>
       </section>
 
+      <section class="phase" id="p-nslab" data-title="Namespace labs and lab web">
+        <div class="phase-head"><h2>9d · Namespace labs and lab web</h2><span class="count"></span></div>
+        <p class="lede">A lab with <code>cluster.isolation: namespace</code> runs straight in its <code>lab-&lt;id&gt;</code> namespace on Crucible's cluster, with no vCluster, and a lab's <code>cluster.web</code> entries open in the browser on their own address. Forge 401 → <i>Hearth on the Forge's Own Cluster</i> is both. Try it on the stack <code>KEEP=1 make cluster-check</code> leaves (8), where Traefik on kind is at <code>localhost:18081</code>; then once on the AWS sandbox from 9c.</p>
+        <ul class="items">
+          <li class="item" data-id="ns-run"><label><input type="checkbox" id="c-ns-run"><span class="t">Keep the cluster check's stack and its Traefik</span></label>
+            <div class="body"><p>The check stops its port-forward to Traefik when it ends. Start it again, and leave it running while you try lab web:</p>
+              <div class="cmd"><pre><code>KEEP=1 KEYCLOAK_PORT=8081 make cluster-check
+kubectl --kubeconfig .local/kind/admin.kubeconfig -n kube-system port-forward svc/traefik 18081:80
+kubectl --kubeconfig .local/kind/admin.kubeconfig -n crucible get gateway crucible-labs</code></pre></div>
+              <p class="expect"><b>Expect</b>the Gateway's class is <code>traefik</code> and <code>PROGRAMMED</code> is <code>True</code>.</p></div></li>
+          <li class="item" data-id="ns-start"><label><input type="checkbox" id="c-ns-start"><span class="t">Start a namespace lab</span></label>
+            <div class="body"><p>As leader give <code>trainee@crucible.local</code> the participant role on <code>forge-401</code>. As trainee open Forge 401 → <i>Hearth on the Forge's Own Cluster</i>, choose <b>Crucible's cluster</b> under <b>Run it on</b>, then <b>Ignite the forge</b>.</p>
+              <p class="expect"><b>Expect</b>it is ready in well under a minute (no vCluster to install). <code>kubectl --kubeconfig .local/kind/admin.kubeconfig -n lab-&lt;id&gt; get pods</code> shows <code>lab</code> and <code>hearth-…</code> only. The panel <b>What this lab uses</b> says <i>Namespace lab.</i>, shows CPU and memory claimed of 250m and 512Mi reserved, pods of 10, and the lab's share of the cluster; live use appears within a minute or two.</p></div></li>
+          <li class="item" data-id="ns-web"><label><input type="checkbox" id="c-ns-web"><span class="t">Open the lab's web page</span></label>
+            <div class="body"><p>Choose <b>Open hearth</b> above the terminal.</p>
+              <p class="expect"><b>Expect</b>a new tab at <code>http://hearth-&lt;id&gt;.lab.localhost:18081/</code> (no token left in the address) showing <i>The hearth is lit.</i> Copy the address into a private window: <i>Open this from your lab's page in Crucible.</i> (401). <b>Check</b> passes the task.</p></div></li>
+          <li class="item" data-id="ns-fence"><label><input type="checkbox" id="c-ns-fence"><span class="t">The trainee's fence</span></label>
+            <div class="body"><p>In the lab's terminal:</p>
+              <div class="cmd"><pre><code>kubectl create deployment spark --image=busybox:1.37 -- sleep 3600 &amp;&amp; kubectl exec deploy/hearth -- ls
+kubectl auth can-i create networkpolicies; kubectl auth can-i create ingresses; kubectl auth can-i create httproutes.gateway.networking.k8s.io
+kubectl get pods -n kube-system
+kubectl run lab --image=busybox:1.37 --dry-run=server
+kubectl create service externalname away --external-name example.com --dry-run=server
+kubectl create rolebinding up --clusterrole=admin --serviceaccount=lab-&lt;id&gt;:lab --dry-run=server</code></pre></div>
+              <p class="expect"><b>Expect</b>the first line works; then <i>no</i> three times, <i>forbidden</i> reading another namespace, <i>only Crucible may create or change a lab's pod lab</i>, <i>a lab's Service may not be of type ExternalName</i>, and <i>is attempting to grant RBAC permissions not currently held</i>.</p></div></li>
+          <li class="item" data-id="ns-end"><label><input type="checkbox" id="c-ns-end"><span class="t">End it: the page closes</span></label>
+            <div class="body"><p><b>End lab</b>, then reload the hearth tab.</p>
+              <p class="expect"><b>Expect</b>404 at once, and the <code>lab-&lt;id&gt;</code> namespace gone within a minute.</p></div></li>
+          <li class="item" data-id="ns-aws"><label><input type="checkbox" id="c-ns-aws"><span class="t">On the AWS sandbox</span></label>
+            <div class="body"><p>With 9c's <code>--access ssm</code> install (<code>lab_web</code> is on by default there) and <code>crucible aws connect</code> running, repeat <b>Start a namespace lab</b> and <b>Open the lab's web page</b> in a training of your own that has Forge 401's second module.</p>
+              <div class="cmd"><pre><code>sudo k3s kubectl -n crucible get gateway crucible-labs
+sudo k3s kubectl -n lab-&lt;id&gt; get httproute,middleware</code></pre></div>
+              <p class="expect"><b>Expect</b><code>PROGRAMMED True</code>; one route <code>web-hearth</code> and the middleware <code>lab-web-auth</code>; the page opens at <code>http://hearth-&lt;id&gt;.lab.localhost:18080/</code> through the same tunnel as Crucible.</p></div></li>
+        </ul>
+      </section>
+
       <section class="phase" id="p-money" data-title="Approvals, budgets and the Ledger">
         <div class="phase-head"><h2>10 · Approvals, budgets and the Ledger</h2><span class="count"></span></div>
         <p class="lede">The local stack prices Forge 201's <i>Paid Heat</i> laptop lab at $0.50 an hour for testing, so approvals work without any cloud.</p>
@@ -795,7 +831,7 @@ KEYCLOAK_PORT=8081 make local-check</code></pre></div>
               <p class="expect"><b>Expect</b><i>Local check passed. The forge holds.</i> with every journey green.</p></div></li>
           <li class="item" data-id="au-cluster"><label><input type="checkbox" id="c-au-cluster"><span class="t">Cluster journeys</span></label>
             <div class="body"><div class="cmd"><pre><code>KEYCLOAK_PORT=8081 make cluster-check</code></pre></div>
-              <p class="expect"><b>Expect</b><i>Cluster check passed. The crucible holds.</i>; the kind cluster is removed afterwards unless <code>KEEP=1</code>.</p></div></li>
+              <p class="expect"><b>Expect</b><i>Cluster check passed. The crucible holds.</i>: a vCluster lab and a namespace lab on kind behind Traefik's Gateway, every admission policy refusing what it should, and the browser journeys (Forge 101 on your cluster, the AWS dry run, Forge 401's namespace lab and its web page); the kind cluster is removed afterwards unless <code>KEEP=1</code>.</p></div></li>
         </ul>
       </section>
     </main>

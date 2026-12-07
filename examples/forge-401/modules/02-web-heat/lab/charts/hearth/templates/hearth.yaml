@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hearth
+data:
+  index.html: |
+    <!doctype html>
+    <html lang="en"><head><meta charset="utf-8"><title>Hearth</title></head>
+    <body><h1>The hearth is lit.</h1></body></html>
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hearth
+  labels: {app: hearth}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: hearth}
+  template:
+    metadata:
+      labels: {app: hearth}
+    spec:
+      containers:
+        - name: web
+          image: {{ .Values.image }}
+          ports: [{containerPort: 80}]
+          readinessProbe:
+            httpGet: {path: /, port: 80}
+          volumeMounts: [{name: page, mountPath: /usr/share/nginx/html}]
+      volumes: [{name: page, configMap: {name: hearth}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hearth
+spec:
+  selector: {app: hearth}
+  ports: [{port: 80, targetPort: 80}]

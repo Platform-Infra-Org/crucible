@@ -293,7 +293,7 @@ run "hosted_cluster_labs_off_by_default" {
   command = plan
 
   assert {
-    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = false, maxLabs = 3, maxLab = { cpu = "4", memory = "8Gi", cpu_limit = "16", memory_limit = "16Gi", pods = "100", storage = "50Gi" } }
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = false, maxLabs = 3, maxNamespaceLabs = 8, maxLab = { cpu = "4", memory = "8Gi", cpu_limit = "16", memory_limit = "16Gi", pods = "100", storage = "50Gi" } }
     error_message = "cluster labs on Crucible's cluster stay off unless hosted_cluster_labs is set"
   }
 }
@@ -301,13 +301,14 @@ run "hosted_cluster_labs_off_by_default" {
 run "hosted_cluster_labs_reach_helm" {
   command = plan
   variables {
-    hosted_cluster_labs     = true
-    hosted_cluster_max_labs = 5
-    hosted_cluster_max_lab  = { memory = "12Gi", pods = "150" }
+    hosted_cluster_labs               = true
+    hosted_cluster_max_labs           = 5
+    hosted_cluster_max_namespace_labs = 6
+    hosted_cluster_max_lab            = { memory = "12Gi", pods = "150" }
   }
   assert {
-    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = true, maxLabs = 5, maxLab = { memory = "12Gi", pods = "150" } }
-    error_message = "hosted_cluster_labs, hosted_cluster_max_labs and hosted_cluster_max_lab must reach the helm values deploy.sh passes (hostedClusterLabs)"
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = true, maxLabs = 5, maxNamespaceLabs = 6, maxLab = { memory = "12Gi", pods = "150" } }
+    error_message = "hosted_cluster_labs, hosted_cluster_max_labs, hosted_cluster_max_namespace_labs and hosted_cluster_max_lab must reach the helm values deploy.sh passes (hostedClusterLabs)"
   }
 }
 
@@ -356,6 +357,14 @@ run "hosted_cluster_max_labs_must_be_a_positive_whole_number" {
     hosted_cluster_max_labs = 0
   }
   expect_failures = [var.hosted_cluster_max_labs]
+}
+
+run "hosted_cluster_max_namespace_labs_must_be_a_positive_whole_number" {
+  command = plan
+  variables {
+    hosted_cluster_max_namespace_labs = 0
+  }
+  expect_failures = [var.hosted_cluster_max_namespace_labs]
 }
 
 run "hosted_cluster_max_labs_must_be_whole" {
@@ -699,4 +708,145 @@ run "labs_sleep_cron_is_a_kubernetes_cron" {
   command = plan
   variables { labs_sleep_cron = "cron(0 19 ? * MON-FRI *)" }
   expect_failures = [var.labs_sleep_cron]
+}
+
+run "lab_web_off_for_a_public_install" {
+  command = plan
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).labWeb == { domain = "" }
+    error_message = "access = public: lab web is off (no wildcard DNS or certificate for lab hostnames)"
+  }
+  assert {
+    condition     = !strcontains(aws_instance.node.user_data, "kubernetesGateway")
+    error_message = "access = public: Traefik's Gateway provider stays off"
+  }
+}
+
+run "lab_web_on_by_default_with_ssm" {
+  command = plan
+  variables {
+    access     = "ssm"
+    public_url = "http://localhost:18080"
+    subnet_id  = "subnet-0fa66f46aa023ab6e"
+    domain     = ""
+    acme_email = ""
+  }
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).labWeb == { domain = "lab.localhost" }
+    error_message = "access = ssm: lab web on, its UIs under *.lab.localhost through the same tunnel"
+  }
+  assert {
+    condition     = strcontains(aws_instance.node.user_data, "kind: HelmChartConfig") && strcontains(aws_instance.node.user_data, "kubernetesGateway:\n        enabled: true") && strcontains(aws_instance.node.user_data, "gateway:\n      enabled: false")
+    error_message = "lab web: the node turns on Traefik's Gateway provider, without the chart's default Gateway"
+  }
+}
+
+run "lab_web_can_be_turned_off_with_ssm" {
+  command = plan
+  variables {
+    access     = "ssm"
+    public_url = "http://localhost:18080"
+    subnet_id  = "subnet-0fa66f46aa023ab6e"
+    domain     = ""
+    acme_email = ""
+    lab_web    = false
+  }
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).labWeb == { domain = "" } && !strcontains(aws_instance.node.user_data, "HelmChartConfig")
+    error_message = "lab_web = false: no domain, no Traefik config"
+  }
+}
+
+run "lab_web_domain_reaches_helm" {
+  command = plan
+  variables {
+    access         = "ssm"
+    public_url     = "http://localhost:18080"
+    subnet_id      = "subnet-0fa66f46aa023ab6e"
+    domain         = ""
+    acme_email     = ""
+    lab_web_domain = "labs.localhost"
+  }
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).labWeb.domain == "labs.localhost"
+    error_message = "lab_web_domain must reach the chart's labWeb.domain"
+  }
+}
+
+run "lab_web_needs_ssm_access" {
+  command = plan
+  variables {
+    lab_web = true
+  }
+  expect_failures = [var.lab_web]
+}
+
+run "lab_web_domain_is_a_domain" {
+  command = plan
+  variables {
+    lab_web_domain = "lab.localhost/x"
+  }
+  expect_failures = [var.lab_web_domain]
+}
+
+run "lab_web_domain_labels_are_dns_labels" {
+  command = plan
+  variables {
+    lab_web_domain = "lab..localhost"
+  }
+  expect_failures = [var.lab_web_domain]
+}
+
+run "lab_web_domain_label_cannot_start_with_a_hyphen" {
+  command = plan
+  variables {
+    lab_web_domain = "lab.-localhost"
+  }
+  expect_failures = [var.lab_web_domain]
+}
+
+run "lab_web_domain_takes_a_port" {
+  command = plan
+  variables {
+    access         = "ssm"
+    public_url     = "http://localhost:18080"
+    subnet_id      = "subnet-0fa66f46aa023ab6e"
+    domain         = ""
+    acme_email     = ""
+    lab_web_domain = "a-1.lab.localhost:18081"
+  }
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).labWeb.domain == "a-1.lab.localhost:18081"
+    error_message = "a multi-label domain with a port is a valid lab_web_domain"
+  }
+}
+
+run "deploy_waits_for_the_gateway_crd_with_lab_web" {
+  command = plan
+  variables {
+    access     = "ssm"
+    public_url = "http://localhost:18080"
+    subnet_id  = "subnet-0fa66f46aa023ab6e"
+    domain     = ""
+    acme_email = ""
+  }
+
+  assert {
+    condition     = strcontains(aws_instance.node.user_data, "kubectl wait --for=condition=established crd/gateways.gateway.networking.k8s.io")
+    error_message = "lab web: deploy.sh waits for k3s to install the Gateway CRD before the Helm install renders a Gateway"
+  }
+}
+
+run "deploy_does_not_wait_for_the_gateway_crd_without_lab_web" {
+  command = plan
+
+  assert {
+    condition     = !strcontains(aws_instance.node.user_data, "crd/gateways.gateway.networking.k8s.io")
+    error_message = "without lab web, deploy.sh doesn't wait for a CRD nothing uses"
+  }
 }

@@ -237,6 +237,19 @@ func TestHostedMaxLabs(t *testing.T) {
 	}
 }
 
+func TestHostedMaxNamespaceLabs(t *testing.T) {
+	for in, want := range map[string]int{"": 8, "1": 1, "12": 12} {
+		if n, err := hostedMaxNamespaceLabs(in); err != nil || n != want {
+			t.Errorf("%q: %d %v", in, n, err)
+		}
+	}
+	for _, bad := range []string{"0", "-2", "2.5", "x"} {
+		if _, err := hostedMaxNamespaceLabs(bad); err == nil || err.Error() != "CRUCIBLE_HOSTED_CLUSTER_MAX_NAMESPACE_LABS must be a positive whole number" {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
 func TestHostedMaxLab(t *testing.T) {
 	r, err := hostedMaxLab("")
 	if err != nil || r.CPU.String() != "4" || r.Memory.String() != "8Gi" || r.CPULimit.String() != "16" || r.MemoryLimit.String() != "16Gi" ||

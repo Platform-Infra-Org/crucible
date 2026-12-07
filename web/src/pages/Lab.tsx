@@ -11,6 +11,7 @@ import { askNotifications, notificationsUndecided, toast } from '../lib/alerts'
 import { advanceFocus } from '../lib/advanceFocus'
 import { ResourcesPanel } from '../components/ResourcesPanel'
 import { ClusterPick } from '../components/ClusterPick'
+import { LabUsage } from '../components/LabUsage'
 import { ReleaseHealth } from '../components/ReleaseHealth'
 import { HOSTED_CONTEXT, clusterReady, hostedGate, keepAsking, keepPick, rememberContext, rememberedContext, showSize } from '../lib/cluster'
 import { Embers } from '../components/Embers'
@@ -21,6 +22,7 @@ import { Loader } from '../components/Loader'
 import { Markdown } from '../components/Markdown'
 import { SparkBurst } from '../components/SparkBurst'
 import { Terminal } from '../components/Terminal'
+import { openLabWeb } from '../lib/labWeb'
 import { closeTab, initialTabs, openTab } from '../lib/terminals'
 import { Timer } from '../components/Timer'
 
@@ -369,6 +371,11 @@ export function LabWorkspace({ lab, setLab, title, back }: { lab: LabView; setLa
       toast((e as Error).message)
     }
   }
+  const openWeb = (name: string) => openLabWeb(lab.id, name, {
+    post: (path) => api<{ url: string }>(path, { method: 'POST', json: {} }),
+    open: () => window.open('', '_blank'),
+    fail: toast,
+  })
   const openConsole = async () => {
     const tab = window.open('', '_blank') // opened in the click, so the browser doesn't block it
     try {
@@ -437,6 +444,9 @@ export function LabWorkspace({ lab, setLab, title, back }: { lab: LabView; setLa
         {lab.runtime === 'aws' && lab.state === 'ready' && (
           <button className="ghost" onClick={openConsole} title="Opens the AWS console for this lab's resources, in a new tab">AWS console</button>
         )}
+        {lab.state === 'ready' && lab.web?.map((w) => (
+          <button key={w.name} className="ghost" onClick={() => openWeb(w.name)} title={`Opens ${w.name} in a new tab. It works only for you.`}>Open {w.name}</button>
+        ))}
         <button className="ghost" onClick={end}>End lab</button>
       </header>
       <div>
@@ -458,6 +468,7 @@ export function LabWorkspace({ lab, setLab, title, back }: { lab: LabView; setLa
           terminals' column may shrink below the width a terminal last drew at (minmax 0), or they spill off the page */}
       <div className="lab-body" style={{ gridTemplateColumns: collapsed ? 'minmax(0, 1fr)' : `${split}% 6px minmax(0, 1fr)` }}>
         <aside className="tasks" hidden={collapsed} onPointerDown={beat} onKeyDown={beat} onScroll={beat}>
+          {lab.usage && <LabUsage usage={lab.usage} />}
           {lab.health && <ReleaseHealth health={lab.health} />}
           <ol className="task-pips">
             {lab.tasks.map((t, i) => (

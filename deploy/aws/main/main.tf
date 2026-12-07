@@ -2,6 +2,7 @@ locals {
   public     = var.access == "public"
   public_url = var.public_url != "" ? var.public_url : "https://${var.domain}"
   host       = local.public ? var.domain : "" # empty: the Ingress matches any Host (through the tunnel it's localhost:<port>)
+  lab_web    = var.lab_web == null ? !local.public : var.lab_web
 }
 
 data "aws_vpc" "default" {
@@ -152,7 +153,8 @@ resource "aws_ssm_parameter" "helm_values" {
       subnetCidrs     = var.lab_subnet_cidrs
     }, var.workspace_image == "" ? {} : { workspaceImage = var.workspace_image })
     labs              = { sleepSchedule = var.schedule_enabled ? var.labs_sleep_cron : "" }
-    hostedClusterLabs = { enabled = var.hosted_cluster_labs, maxLabs = var.hosted_cluster_max_labs, maxLab = var.hosted_cluster_max_lab }
+    hostedClusterLabs = { enabled = var.hosted_cluster_labs, maxLabs = var.hosted_cluster_max_labs, maxNamespaceLabs = var.hosted_cluster_max_namespace_labs, maxLab = var.hosted_cluster_max_lab }
+    labWeb            = { domain = local.lab_web ? var.lab_web_domain : "" } # "": off
   }, var.toolbox_image == "" ? {} : { toolboxImage = var.toolbox_image }))
 }
 
@@ -261,6 +263,7 @@ resource "aws_instance" "node" {
     name        = var.name
     acme_email  = var.acme_email
     access      = var.access
+    lab_web     = local.lab_web
     k3s_version = var.k3s_version
     timezone    = var.schedule_timezone
 

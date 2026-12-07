@@ -31,10 +31,11 @@ import (
 // through the Kubernetes API, so results come from the server, never from the trainee's machine.
 type ClusterRunner struct {
 	Client     kubernetes.Interface
-	Config     *rest.Config  // used by real exec; unit tests set exec instead
-	Privileged bool          // dev clusters without sysbox only (CRUCIBLE_CLUSTER_PRIVILEGED=1)
-	Poll       time.Duration // pod readiness poll interval; 0 = 2s
-	exec       execFunc      // nil = realExec
+	Config     *rest.Config     // used by real exec; unit tests set exec instead
+	Privileged bool             // dev clusters without sysbox only (CRUCIBLE_CLUSTER_PRIVILEGED=1)
+	Poll       time.Duration    // pod readiness poll interval; 0 = 2s
+	exec       execFunc         // nil = realExec
+	Metrics    PodMetricsReader // nil: the metrics API through the real client; tests stub it
 }
 
 type execFunc func(ctx context.Context, ns, pod, container string, cmd []string, o remotecommand.StreamOptions) error

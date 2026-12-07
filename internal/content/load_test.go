@@ -343,6 +343,20 @@ func TestClusterLabRules(t *testing.T) {
 		"pods under the floor":       {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 4}\n", "")}, "cluster.resources.pods: 4 is less than 5"},
 		"cpu under the floor":        {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {cpu: 200m}\n", "")}, "cluster.resources.cpu: 200m is less than 250m"},
 		"memory under the floor":     {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory: 512Mi}\n", "")}, "cluster.resources.memory: 512Mi is less than 768Mi"},
+		"unknown isolation":          {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  isolation: host\n", "")}, "cluster.isolation"},
+		"namespace cluster-wide":     {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  isolation: namespace\n  cluster_wide: true\n", "")}, "a namespace-only lab can't create cluster-wide resources: drop cluster_wide or use isolation: vcluster"},
+		"ns cpu floor":               {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  isolation: namespace\n  resources: {cpu: 50m}\n", "")}, "cluster.resources.cpu: 50m is less than 100m, what the lab's toolbox needs"},
+		"ns memory floor":            {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  isolation: namespace\n  resources: {memory: 64Mi}\n", "")}, "cluster.resources.memory: 64Mi is less than 128Mi, what the lab's toolbox needs"},
+		"ns pods floor":              {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  isolation: namespace\n  resources: {pods: 1}\n", "")}, "cluster.resources.pods: 1 is less than 2, what the lab's toolbox needs"},
+		"ns over default limit":      {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  isolation: namespace\n  resources: {memory: 3Gi}\n", "")}, "memory (3Gi) is more than memory_limit"},
+		"web four":                   {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: a, service: s, port: 80}, {name: b, service: s, port: 80}, {name: c, service: s, port: 80}, {name: d, service: s, port: 80}]\n", "")}, "cluster.web"},
+		"web duplicate":              {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: a, service: s, port: 80}, {name: a, service: s, port: 81}]\n", "")}, "cluster.web[1].name"},
+		"web long name":              {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: abcdefghijklmnop, service: s, port: 80}]\n", "")}, "cluster.web[0].name"},
+		"web bad name":               {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: Up_per, service: s, port: 80}]\n", "")}, "cluster.web[0].name"},
+		"web bad service":            {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: a, service: 1s, port: 80}]\n", "")}, "cluster.web[0].service"},
+		"web port zero":              {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: a, service: s, port: 0}]\n", "")}, "cluster.web[0].port"},
+		"web vcluster long service":  {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: a, service: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, port: 80}]\n", "")}, "cluster.web[0].service: a vCluster lab's service names are at most 39 characters"},
+		"web port high":              {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  web: [{name: a, service: s, port: 65536}]\n", "")}, "cluster.web[0].port"},
 		"pods zero":                  {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 0}\n", "")}, "cluster.resources.pods"},
 		"pods 201":                   {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 201}\n", "")}, "cluster.resources.pods"},
 		"timeouts over 12m": {map[string]string{"modules/m1/lab/lab.yaml": labWith("cluster:\n  charts:\n    - {name: a, path: charts/shop}\n    - {name: b, path: charts/shop}\n    - {name: c, path: charts/shop}\n", "")},
@@ -849,5 +863,13 @@ func TestTerminalSize(t *testing.T) {
 		if [2]int{c, r} != want || ok != (want[0] > 0) {
 			t.Errorf("%q: %d x %d %v", size, c, r, ok)
 		}
+	}
+}
+
+func TestNamespaceLabAccepted(t *testing.T) {
+	lab := "id: l1\nruntime: cluster\ncluster:\n  isolation: namespace\n  charts:\n    - {name: shop, path: charts/shop}\n  resources: {cpu: 100m, memory: 128Mi, pods: 2}\n  web: [{name: shop, service: shop, port: 8080}, {name: admin, service: admin-ui, port: 9000}]\n" +
+		"terminals: [{name: shell}]\ntasks:\n  - id: t1\n    instructions: tasks/t1.md\n    check: {script: checks/t1.sh}\n"
+	if _, probs := Load(clusterTree(t, map[string]string{"modules/m1/lab/lab.yaml": lab})); len(probs) > 0 {
+		t.Fatalf("a valid namespace lab: %v", probs)
 	}
 }

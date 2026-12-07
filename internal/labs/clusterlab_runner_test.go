@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -188,4 +189,46 @@ func TestHostedLabsGetTheirOwnProvisionTime(t *testing.T) {
 func nsExists(cs *fake.Clientset, id string) bool {
 	_, err := cs.CoreV1().Namespaces().Get(context.Background(), labNamespace(id), metav1.GetOptions{})
 	return err == nil
+}
+
+// Two hosted labs starting together where only one fits: the room is read and the reservation made one at a time, so
+// exactly one starts and the other is told there is no room, with nothing left behind.
+func TestHostedReservationsTakenOneAtATime(t *testing.T) {
+	ctx := context.Background()
+	cs := hostedCluster(installerSucceeded)
+	lab := hostedLab()
+	need := ResourcesOf(lab)
+	agent, _ := agentFake(true)
+	// the 8 CPU / 32Gi node keeps room for one and a half of these labs
+	free := ResourcePair{need.CPU.MilliValue() * 3 / 2, need.Memory.Value() * 3 / 2}
+	r := ClusterLabRunner{Agent: agent, Hosted: hostedRunner(cs, &fakeExec{}), System: ResourcePair{8000 - free.CPUMilli, 32<<30 - free.MemoryBytes}}
+	ids := []string{testID, "fedcba987654"}
+	errs := make([]error, len(ids))
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		wg.Go(func() {
+			<-start
+			errs[i] = r.ProvisionLab(ctx, &Instance{ID: id, UserID: 1, Runtime: "cluster", ClusterContext: HostedContext}, lab)
+		})
+	}
+	close(start)
+	wg.Wait()
+	started := 0
+	for i, err := range errs {
+		switch {
+		case err == nil:
+			started++
+		case strings.HasPrefix(err.Error(), "Crucible's cluster doesn't have room for this lab right now"):
+			q, qerr := cs.CoreV1().ResourceQuotas(labNamespace(ids[i])).List(ctx, metav1.ListOptions{})
+			if qerr != nil || len(q.Items) != 0 || nsExists(cs, ids[i]) {
+				t.Errorf("a refused lab left something behind: %v %v", q, qerr)
+			}
+		default:
+			t.Errorf("%s: %v", ids[i], err)
+		}
+	}
+	if started != 1 {
+		t.Fatalf("%d labs started where one fits: %v", started, errs)
+	}
 }

@@ -1,4 +1,4 @@
-import type { ResourcesView } from '../types'
+import type { Isolation, ResourcesView } from '../types'
 
 const SUFFIX: Record<string, number> = {
   m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15,
@@ -25,3 +25,17 @@ export function overCeiling(req: ResourcesView, ceil: ResourcesView): Record<Res
   const over = (k: ResourceField) => quantity(req[k]) > quantity(ceil[k])
   return { cpu: over('cpu'), memory: over('memory'), cpu_limit: over('cpu_limit'), memory_limit: over('memory_limit'), storage: over('storage'), pods: over('pods') }
 }
+
+/** kindWords names a hosted lab's kind for people. */
+export const kindWords = (i: Isolation) => (i === 'namespace' ? 'Namespace' : 'vCluster')
+
+/** fmtQty writes a CPU or memory quantity string in words ("250m" is "0.25 CPU", "512Mi" is "512 MiB"). */
+export const fmtCPUQty = (s: string) => fmtCPU(quantity(s) * 1000)
+export const fmtMemQty = (s: string) => fmtBytes(quantity(s))
+
+/** pct rounds a percentage for a sentence: whole numbers, and "under 1%" for a sliver rather than "0%". */
+export const pct = (n: number) => (!Number.isFinite(n) ? '—' : n > 0 && n < 1 ? 'under 1%' : `${Math.round(n)}%`)
+
+/** liveWords is what a lab uses right now, in a sentence; null live is the unavailable notice. */
+export const liveWords = (l: { cpu: string; memory: string } | null) =>
+  l ? `Using ${fmtCPUQty(l.cpu)} and ${fmtMemQty(l.memory)} right now.` : "Live use isn't available on this cluster."

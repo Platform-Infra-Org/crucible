@@ -99,31 +99,32 @@ type ScheduleInfo struct {
 
 // Approval is one pending request with what an approver needs to decide (spec §9.1.3).
 type Approval struct {
-	ID              string       `json:"id"`
-	Requester       string       `json:"requester"`
-	RequesterName   string       `json:"requester_name"`
-	RequesterSmith  smith.Ref    `json:"requester_smith"`
-	Team            string       `json:"team"`
-	Training        string       `json:"training"`
-	Module          string       `json:"module"`
-	LabTitle        string       `json:"lab_title"`
-	Runtime         string       `json:"runtime"`
-	HourlyUSD       float64      `json:"hourly_usd"`
-	EstimateUSD     float64      `json:"estimate_usd"`
-	TTLS            int          `json:"ttl_s"`
-	Tier            string       `json:"tier"`
-	OverCap         bool         `json:"over_cap"`
-	CapReason       string       `json:"cap_reason,omitempty"`        // team | account
-	AccountUSD      float64      `json:"account_usd,omitempty"`       // cap_reason account: billed + not yet billed + reserved
-	AccountLimitUSD float64      `json:"account_limit_usd,omitempty"` // cap_reason account: the account's monthly limit
-	RequestedAt     time.Time    `json:"requested_at"`
-	EscalateAt      *time.Time   `json:"escalate_at,omitempty"`
-	TeamSpend       Spend        `json:"team_spend"`
-	ProgramSpend    Spend        `json:"program_spend"`
-	Recent          []RecentLab  `json:"recent"`
-	Schedule        ScheduleInfo `json:"schedule"`
-	Kind            string       `json:"kind"` // request | extension (spec §8.6)
-	ExtendUntil     *time.Time   `json:"extend_until,omitempty"`
+	ID              string        `json:"id"`
+	Requester       string        `json:"requester"`
+	RequesterName   string        `json:"requester_name"`
+	RequesterSmith  smith.Ref     `json:"requester_smith"`
+	Team            string        `json:"team"`
+	Training        string        `json:"training"`
+	Module          string        `json:"module"`
+	LabTitle        string        `json:"lab_title"`
+	Runtime         string        `json:"runtime"`
+	HourlyUSD       float64       `json:"hourly_usd"`
+	EstimateUSD     float64       `json:"estimate_usd"`
+	TTLS            int           `json:"ttl_s"`
+	Tier            string        `json:"tier"`
+	OverCap         bool          `json:"over_cap"`
+	CapReason       string        `json:"cap_reason,omitempty"`        // team | account
+	AccountUSD      float64       `json:"account_usd,omitempty"`       // cap_reason account: billed + not yet billed + reserved
+	AccountLimitUSD float64       `json:"account_limit_usd,omitempty"` // cap_reason account: the account's monthly limit
+	RequestedAt     time.Time     `json:"requested_at"`
+	EscalateAt      *time.Time    `json:"escalate_at,omitempty"`
+	TeamSpend       Spend         `json:"team_spend"`
+	ProgramSpend    Spend         `json:"program_spend"`
+	Recent          []RecentLab   `json:"recent"`
+	Schedule        ScheduleInfo  `json:"schedule"`
+	Kind            string        `json:"kind"` // request | extension (spec §8.6)
+	ExtendUntil     *time.Time    `json:"extend_until,omitempty"`
+	Capacity        *CapacityView `json:"capacity,omitempty"` // a request for a lab on Crucible's cluster: its size and the room there
 }
 
 func scheduleInfo(p *config.Platform, team, training string, now time.Time) ScheduleInfo {
@@ -388,12 +389,17 @@ func (s *Service) approval(ctx context.Context, st *gitsync.State, inst *Instanc
 		Module: inst.Module, LabTitle: inst.Module, Runtime: inst.Runtime, HourlyUSD: inst.HourlyUSD, EstimateUSD: inst.EstimateUSD,
 		TTLS: int(inst.TTL.Seconds()), Tier: inst.Tier, OverCap: inst.OverCap, CapReason: inst.CapReason, RequestedAt: inst.CreatedAt, EscalateAt: inst.EscalateAt,
 		Schedule: scheduleInfo(st.Platform, inst.Team, inst.Training, s.Now()), Kind: "request"}
+	var err error
 	if t := st.Training(inst.Training, inst.SHA); t != nil {
 		if m := t.Module(inst.Module); m != nil {
 			a.LabTitle = m.Title
+			if cl, ok := s.Runners["cluster"].(ClusterLabRunner); ok && cl.Hosted != nil && isHosted(inst) && inst.State == PendingApproval && m.Lab != nil {
+				if a.Capacity, err = s.capacityView(ctx, cl, m.Lab, true); err != nil {
+					s.Log.Warn("reading Crucible's cluster for a request failed", "lab", inst.ID, "err", err) // the card goes without it
+				}
+			}
 		}
 	}
-	var err error
 	if a.TeamSpend, err = s.spend(ctx, st.Platform, inst.Team, ""); err != nil {
 		return nil, err
 	}
@@ -504,6 +510,15 @@ func (s *Service) Decide(ctx context.Context, u *auth.User, labID string, approv
 		}
 		if _, err := s.runner(inst.Runtime); err != nil {
 			return "", err // stays pending: nothing can provision it
+		}
+		if cl, ok := s.Runners[inst.Runtime].(ClusterLabRunner); ok && cl.Hosted != nil && isHosted(inst) {
+			full, n, err := hostedSlot(ctx, tx, cl.maxHosted()) // held until the approval commits
+			if err != nil {
+				return "", err
+			}
+			if full {
+				return "", apperr.Wrap(apperr.Conflict, fmt.Sprintf("Crucible's cluster is full right now (%d labs running). Approve it again when a lab ends.", n))
+			}
 		}
 		next = Provisioning
 	}

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "schedule": ["before 6am on monday"],
+  "timezone": "Asia/Jerusalem",
+  "minimumReleaseAge": "14 days",
+  "automerge": false,
+  "labels": ["dependencies"],
+  "postUpdateOptions": ["gomodTidy"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Tool versions in the toolbox image: a '# renovate:' comment above each ARG",
+      "managerFilePatterns": ["/^deploy/toolbox/Dockerfile$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( registryUrl=(?<registryUrl>\\S+))?\\nARG \\w+=(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "k3s and Sysbox versions: a '# renovate:' comment above the variable",
+      "managerFilePatterns": ["/^deploy/aws/main/variables\\.tf$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\nvariable \"\\w+\" \\{[^}]*?default\\s*=\\s*\"(?<currentValue>[^\"]+)\""
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "The lab pod image (tag and digest) in labImage",
+      "managerFilePatterns": ["/^internal/labs/cluster_objects\\.go$/"],
+      "matchStrings": [
+        "// renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s*labImage\\s*=\\s*\"[^:\"]+:(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[0-9a-f]+)\""
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Sysbox tags start with v, the variable does not",
+      "matchDepNames": ["nestybox/sysbox"],
+      "extractVersion": "^v(?<version>.+)$",
+      "prBodyNotes": ["Also update `sysbox_sha256_amd64` in deploy/aws/main/variables.tf to the new .deb's digest."]
+    },
+    {
+      "description": "k3s tags carry a build suffix (v1.34.1+k3s1): order by it too",
+      "matchDepNames": ["k3s-io/k3s"],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\+k3s(?<build>\\d+)$"
+    },
+    {
+      "description": "A vCluster bump changes how every hosted lab starts: run the cluster check",
+      "matchDepNames": ["vcluster"],
+      "addLabels": ["run-cluster-check"]
+    }
+  ]
+}

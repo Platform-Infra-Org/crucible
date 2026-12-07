@@ -133,7 +133,7 @@ A setting left empty is never written, so `CRUCIBLE_SMTP_*` keys you added by ha
 
 ## Crucible's lab cluster (sysbox, AWS lab workspaces)
 
-Cloud-init installs Sysbox CE (pinned version, sha256-checked; `sysbox_version` and `sysbox_sha256_amd64` in `deploy/aws/main/variables.tf`, update both together, amd64 only) and registers the `sysbox-runc` runtime with k3s's containerd through `config-v3.toml.tmpl` (containerd 2.x, k3s >= 1.32). It also creates the `sysbox-runc` RuntimeClass, and the chart defaults to `clusterLabs.enabled: true`. This cluster runs AWS lab workspaces only (`CRUCIBLE_LAB_CLUSTER`); cluster labs run on trainees' own clusters through their agent and need none of this (they need `CRUCIBLE_TOOLBOX_IMAGE`). Lab pods run in `lab-<id>` namespaces with Pod Security `baseline`, a quota, and a NetworkPolicy that blocks `169.254.169.254` (IMDS) and every private range.
+Cloud-init installs Sysbox CE (pinned version, sha256-checked; `sysbox_version` and `sysbox_sha256_amd64` in `deploy/aws/main/variables.tf`, update both together, amd64 only) and registers the `sysbox-runc` runtime with k3s's containerd through `config-v3.toml.tmpl` (containerd 2.x, k3s >= 1.32). It also creates the `sysbox-runc` RuntimeClass, and the chart defaults to `clusterLabs.enabled: true`. This cluster runs AWS lab workspaces (`CRUCIBLE_LAB_CLUSTER`), and hosted cluster labs when they are on (below); other cluster labs run on trainees' own clusters through their agent and need none of this (they need `CRUCIBLE_TOOLBOX_IMAGE`). Lab pods run in `lab-<id>` namespaces with Pod Security `baseline`, a quota, and a NetworkPolicy that blocks `169.254.169.254` (IMDS) and every private range.
 
 **The cluster-lab toolbox image.** Trainees' laptops pull it, on arm64 (Apple silicon) and amd64 alike. Every release builds it for both, pushes `ghcr.io/platform-infra-org/crucible-toolbox` (public) and pins the release's chart to its digest, so an AWS install running a release has cluster labs with nothing to set. To run your own toolbox instead, build it for both architectures, push it to a registry their laptops can pull from (public, or one they are signed in to), and set `CRUCIBLE_TOOLBOX_IMAGE` (Helm `toolboxImage`) to the pushed digest, never a tag:
 
@@ -157,7 +157,7 @@ A node built before M4 has no sysbox, because `user_data` changes never replace 
 
 Verify after `up` (over SSM, as root). Nothing here is covered by `terraform test`; it only checks the rendered script.
 1. `systemctl is-active sysbox` prints `active`, and `k3s kubectl get runtimeclass sysbox-runc` lists it.
-2. Start an AWS lab in the browser (its steps are below; a cluster lab no longer runs here). Then `k3s kubectl get pods -A -l crucible.io/lab` shows the `lab` workspace pod `Running`, and `k3s kubectl -n lab-<id> get pod lab -o jsonpath='{.spec.runtimeClassName}'` prints `sysbox-runc`.
+2. Start an AWS lab in the browser (its steps are below; a hosted cluster lab runs here too, but without sysbox). Then `k3s kubectl get pods -A -l crucible.io/lab` shows the `lab` workspace pod `Running`, and `k3s kubectl -n lab-<id> get pod lab -o jsonpath='{.spec.runtimeClassName}'` prints `sysbox-runc`.
 3. `hostUsers: false` with `runtimeClassName: sysbox-runc` is accepted and runs on k3s: `k3s kubectl -n lab-<id> get pod lab -o jsonpath='{.spec.hostUsers}'` prints `false` and the pod is `Running`. If the pod is rejected or stuck, sysbox and the user-namespace field conflict on this kernel/containerd: drop `hostUsers: false` from the pod spec (sysbox already gives each pod its own user-namespace mapping) and note the change here.
 4. Network isolation. Get a shell with `k3s kubectl -n lab-<id> exec -it lab -c dind -- sh`, then run the checks first in the lab pod itself and again from a compose container started inside it (`docker run --rm -it alpine sh`, or `docker compose exec <service> sh`). Each of these must FAIL (timeout or refused):
    - `wget -T 3 -qO- http://169.254.169.254/latest/meta-data/` (IMDS)
@@ -168,6 +168,32 @@ Verify after `up` (over SSM, as root). Nothing here is covered by `terraform tes
 5. End the lab. The namespace disappears within a minute (`k3s kubectl get ns -l crucible.io/lab`).
 
 **Lab stuck in "provisioning" or failing with "could not be started":** run `k3s kubectl -n lab-<id> describe pod lab`. `no runtime for "sysbox-runc"` means containerd did not load the template: check `/var/lib/rancher/k3s/agent/etc/containerd/config.toml` for the `sysbox-runc` block, then run `systemctl restart k3s`. If the pod is `Pending`/`ContainerCreating` with a runtime error, also read `journalctl -u sysbox -u sysbox-mgr --no-pager | tail -50`.
+
+## Hosted cluster labs (a vCluster per lab on the node)
+
+Off by default. On, a trainee can run a cluster lab on the node instead of their own cluster: Crucible makes `lab-<id>` (quota, limits, network policies), a `vcluster-installer` service account bound to ClusterRole `crucible-vcluster`, an installer pod that Helm-installs a vCluster there, then the toolbox pod `lab`, and installs the lab's charts into the vCluster. What each identity may do and the admission rules: `docs/deploy-architecture.html`, "Hosted cluster labs".
+
+1. **Open the firewall** for the images the node pulls per lab: `ghcr.io` and `pkg-containers.githubusercontent.com` (vCluster, its Kubernetes binaries, the toolbox; already needed for releases), `registry.k8s.io` and `mirror.gcr.io` (CoreDNS, the rewrite-hosts init image), `quay.io` and `argoproj.github.io` (Argo CD's images and chart repository, which the labs' charts use; add any other registry a lab names). `charts.loft.sh` only if you build the toolbox image behind this firewall. `crucible aws status` checks only the release hosts; test the rest from the node with `curl -sI https://registry.k8s.io/v2/`.
+2. **Turn it on:** `hosted_cluster_labs = true` in `deploy/aws/main/crucible.tfvars`, then `crucible aws up`. The node's Helm values get `hostedClusterLabs.enabled: true`. It needs a toolbox image (the release's, or `toolbox_image`); without one the Helm install fails with `hostedClusterLabs.enabled needs clusterLabs.enabled and toolboxImage`.
+3. **Check it:** start a cluster lab in the browser on **Crucible's cluster**, then `sudo k3s kubectl -n lab-<id> get pods`: `vcluster-installer` `Completed`, the vCluster's `vc-…` pod and `lab` `Running`, plus the lab charts' pods synced out of the vCluster. The terminal opens in the toolbox; ending the lab deletes the namespace.
+4. **The label guard:** in the lab's terminal, `kubectl run x --image=alpine --labels=crucible.io/part=control -- sleep 600` makes the pod in the vCluster, but the node refuses its copy: `sudo k3s kubectl -n lab-<id> get pods -l crucible.io/part` lists only `vcluster-installer` and `vc-…`, and `sudo k3s kubectl -n lab-<id> logs deploy/vc | grep "only Crucible may mark"` shows the refusal.
+
+**Room:** each lab may request up to 1.5 CPU and 3 GiB (`lab-quota`). The default `t3a.xlarge` fits about two labs using all of that at once beside Crucible and Postgres; most use far less. A lab whose pods stay unschedulable for two minutes fails with "the lab cluster has no room for another lab right now". Raise `instance_type` for more.
+
+**Installer failed** (the lab fails with "installing the virtual cluster: …"): `sudo k3s kubectl -n lab-<id> logs vcluster-installer` while the namespace exists. An image pull error (`ImagePullBackOff` in `sudo k3s kubectl -n lab-<id> get events`) is a host missing from the firewall list above.
+
+## The node's metadata hop limit
+
+The node answers IMDSv2 token requests one hop away only (`http_put_response_hop_limit = 1`), so no pod on the pod network gets the node role's credentials, even in the 2 to 3 seconds before a new pod's NetworkPolicy applies (a hosted lab's vCluster pods have no other guard). The API (with its `restore` init container) and the backup job run with `hostNetwork: true` and `dnsPolicy: ClusterFirstWithHostNet` instead; the API listens on the node's port 8080, which the security group keeps closed. Why, and what the window still allows: `docs/deploy-architecture.html`, "IMDS" and "Hosted cluster labs".
+
+**Upgrading a node built with hop limit 2:** `crucible aws up --version vX.Y.Z` with a release that has this change. The plan shows `aws_instance.node` **updated in-place** (`http_put_response_hop_limit: 2 → 1`); stop if it says the node must be replaced. `up` applies, then deploys, so ship the new release in the same run: an older release keeps the API and the backup on the pod network, where they lose the node role once their cached credentials expire (lab starts, uploads and snapshots then fail with `no EC2 IMDS role found` or `failed to retrieve credentials`).
+
+**Check it** (over SSM, as root):
+1. From a pod on the pod network with no NetworkPolicy, the token request gets no answer:
+   `k3s kubectl -n default run imds --rm -i --restart=Never --image=curlimages/curl -- curl -sm3 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'`
+   prints no token (curl times out). The same from a lab pod, e.g. `k3s kubectl -n lab-<id> exec lab -- curl -sm3 -X PUT …` in a hosted lab's toolbox, also prints nothing.
+2. The host network still gets one: `curl -sm3 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'` on the node prints a token.
+3. `k3s kubectl -n crucible get pod -l app=crucible -o wide` shows the pod's IP as the node's, `crucible aws status` shows `healthz: ok`, `crucible aws snapshot` succeeds (the backup job uses the node role), and an AWS lab starts (the API assumes the lab role).
 
 ## Troubleshooting
 - **Sysbox.** `sudo journalctl -u sysbox --no-pager | tail -50` shows why labs fail to start (also `-u sysbox-mgr`).
@@ -374,8 +400,8 @@ request "Cloud Heat", approve it, then:
      `k3s kubectl -n lab-<id> run imds --rm -i --restart=Never --image=busybox -- sh -c 'sleep 5; wget -T 3 -qO- http://169.254.169.254/'`
      must time out. The `sleep 5` matters: a brand-new pod can reach IMDS for about a second before the policy is
      in force, so an early pass proves nothing.
-   - On the node, a nested container (like the workspace and M4 compose services) cannot get an IMDSv2 token even
-     without the policy, because the node's hop limit is 2:
+   - No pod on the pod network, nor a container nested in one (like the workspace and M4 compose services), gets an
+     IMDSv2 token even without the policy, because the node's hop limit is 1 (see "The node's metadata hop limit"):
      `k3s kubectl -n lab-<id> exec lab -c dind -- docker run --rm curlimages/curl -s -m 3 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token`
      must print no token.
 

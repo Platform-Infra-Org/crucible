@@ -190,7 +190,39 @@ const ToolboxService = "toolbox"
 type ClusterLab struct {
 	Charts      []ClusterChart `yaml:"charts"`
 	ClusterWide bool           `yaml:"cluster_wide"`
+	Resources   *LabResources  `yaml:"resources"`
 }
+
+// LabResources sizes a hosted cluster lab (spec 2026-12-01 §9). Anything left out takes the default. Pods is a pointer
+// so that an explicit 0 can be refused rather than read as unset.
+type LabResources struct {
+	CPU         string `yaml:"cpu"`
+	Memory      string `yaml:"memory"`
+	CPULimit    string `yaml:"cpu_limit"`
+	MemoryLimit string `yaml:"memory_limit"`
+	Storage     string `yaml:"storage"`
+	Pods        *int   `yaml:"pods"`
+}
+
+// DefaultLabResources are the sizes a lab gets for any field it leaves out (pods: DefaultLabPods).
+// Three default labs fit beside Crucible on the default t3a.xlarge: 4000m − 500m system − 750m Crucible ≥ 3 × 750m.
+var DefaultLabResources = map[string]string{"cpu": "750m", "memory": "2Gi", "cpu_limit": "8", "memory_limit": "8Gi", "storage": "10Gi"}
+
+// DefaultLabPods is the pod count of a lab that sets none.
+const DefaultLabPods = 40
+
+// MinLabResources and MinLabPods are the least a lab may set: what its vCluster, the vCluster's CoreDNS and the
+// toolbox need before the lab's own charts.
+var MinLabResources = map[string]string{"cpu": "250m", "memory": "768Mi"}
+
+const MinLabPods = 5
+
+func (r *LabResources) field(name string) string {
+	return map[string]string{"cpu": r.CPU, "memory": r.Memory, "cpu_limit": r.CPULimit, "memory_limit": r.MemoryLimit, "storage": r.Storage}[name]
+}
+
+// MaxLabPods is the most pods a lab may ask for.
+const MaxLabPods = 200
 
 type ClusterChart struct {
 	Name    string         `yaml:"name"`

@@ -598,6 +598,9 @@ kubectl -n lab-&lt;id&gt; logs tf-apply</code></pre></div>
           <li class="item" data-id="aw-release"><label><input type="checkbox" id="c-aw-release"><span class="t">A release deploys from GHCR, and a wrong token stops it <span class="pill cost">AWS</span></span></label>
             <div class="body"><ol class="how"><li>Run <code>crucible aws deploy --version vX.Y.Z</code>, then <code>crucible aws status</code>.</li><li>Set <code>ghcr_pull_token</code> to a bad value, run <code>crucible aws up</code> (its deploy step fails), then put the good token back and run <code>up</code> again.</li></ol>
               <p class="expect"><b>Expect</b><code>release: vX.Y.Z</code> in the status and <code>healthz: ok</code>; the egress line names no blocked host (it checks <code>ghcr.io</code> and <code>pkg-containers.githubusercontent.com</code>). With the bad token the deploy stops before anything is applied: <i>GHCR refused the pull token</i>.</p></div></li>
+          <li class="item" data-id="aw-imds"><label><input type="checkbox" id="c-aw-imds"><span class="t">No pod gets the node's metadata token <span class="pill cost">AWS</span></span></label>
+            <div class="body"><ol class="how"><li>On the server: <code>sudo k3s kubectl -n default run imds --rm -i --restart=Never --image=curlimages/curl -- curl -sm3 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'</code>.</li><li>The same <code>curl</code> on the server itself.</li><li><code>crucible aws snapshot</code>, then start an AWS lab.</li></ol>
+              <p class="expect"><b>Expect</b>the pod prints no token (the node's hop limit is 1); the server prints one; the snapshot succeeds and the lab starts, because the API and the backup job run on the host network.</p></div></li>
           <li class="item" data-id="aw-secretkey"><label><input type="checkbox" id="c-aw-secretkey"><span class="t">The secret key is made once and outlives teardown <span class="pill cost">AWS</span></span></label>
             <div class="body"><ol class="how"><li>After <code>crucible aws init</code>: <code>aws ssm get-parameter --name /crucible/secret_key --query Parameter.Type --output text</code>.</li><li>After <code>crucible aws up</code>, on the server: <code>sudo k3s kubectl -n crucible get secret crucible-secrets -o jsonpath='{.data.CRUCIBLE_SECRET_KEY}' | wc -c</code>. Open <b>Administrator → Repositories</b> and connect a private repository with a token.</li><li><code>crucible aws teardown --yes</code>, then <code>crucible aws up</code>, and <b>Test connection</b> on that repository.</li></ol>
               <p class="expect"><b>Expect</b><code>SecureString</code>; a non-zero length; no <i>This instance has no CRUCIBLE_SECRET_KEY</i> warning, and the token is accepted. After teardown → up the repository is still <i>Token</i> and <i>Reachable</i>: the key came back with the restored database. On a server set up before the key existed, <code>crucible aws deploy</code> prints <i>WARNING: no /crucible/secret_key</i> until <code>init</code> is re-run.</p></div></li>
@@ -681,6 +684,54 @@ nc -z -w 3 &lt;the node's private IP&gt; 22; echo $?</code></pre></div>
           <li class="item" data-id="aw-byhand-sleep"><label><input type="checkbox" id="c-aw-byhand-sleep"><span class="t">The by-hand sleep checks <span class="pill cost">AWS</span></span></label>
             <div class="body"><p>Run the five checks at the end of the runbook's <i>Labs overnight</i>: hibernation resume, a GRUB-broken machine, <code>StopInstances --hibernate</code> at GRUB, an encrypted lab disk under the boundary, and a workspace volume under sysbox with <code>hostUsers: false</code> across a pod re-creation.</p>
               <p class="expect"><b>Expect</b>each behaves as the runbook says; record what AWS does at GRUB.</p></div></li>
+        </ul>
+      </section>
+
+      <section class="phase" id="p-hosted" data-title="Cluster labs on Crucible's cluster">
+        <div class="phase-head"><h2>9c · Cluster labs on Crucible's cluster</h2><span class="count"></span></div>
+        <p class="lede">The AWS sandbox from 9b, with hosted cluster labs on: each lab gets a vCluster in a <code>lab-&lt;id&gt;</code> namespace on the k3s node. Free, but it uses the node's room. <code>make cluster-check</code> proves the same isolation on kind.</p>
+        <ul class="items">
+          <li class="item" data-id="ho-on"><label><input type="checkbox" id="c-ho-on"><span class="t">Turn it on</span></label>
+            <div class="body"><p>Set <code>hosted_cluster_labs = true</code> in <code>crucible.tfvars</code>, then:</p>
+              <div class="cmd"><pre><code>crucible aws up</code></pre></div>
+              <p class="expect"><b>Expect</b>the Helm install passes; <code>sudo k3s kubectl -n crucible get deploy crucible -o yaml | grep HOSTED</code> shows <code>CRUCIBLE_HOSTED_CLUSTER_LABS</code> and <code>CRUCIBLE_HOSTED_CLUSTER_MAX_LABS</code> (3).</p></div></li>
+          <li class="item" data-id="ho-pick"><label><input type="checkbox" id="c-ho-pick"><span class="t">Pick Crucible's cluster</span></label>
+            <div class="body"><p>As trainee open Forge 101 → <i>Into the Crucible</i>, with no agent running. Under <b>Run it on</b> choose <b>Crucible's cluster</b>, then start it.</p>
+              <p class="expect"><b>Expect</b>it is first in the list and needs no agent; the size panel says it fits and starts at once; it starts free, with no approval. On the node, <code>sudo k3s kubectl -n lab-&lt;id&gt; get pods</code> shows <code>vcluster-installer</code> <code>Completed</code>, <code>vc-…</code> and <code>lab</code> <code>Running</code>, and the lab's pods.</p></div></li>
+          <li class="item" data-id="ho-admin"><label><input type="checkbox" id="c-ho-admin"><span class="t">Cluster admin inside the vCluster</span></label>
+            <div class="body"><p>In the lab's terminal:</p>
+              <div class="cmd"><pre><code>kubectl config view --minify -o jsonpath='{..namespace}'
+kubectl create namespace scratch
+kubectl apply -f - &lt;&lt;'EOF'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: { name: widgets.crucible.test }
+spec:
+  group: crucible.test
+  scope: Namespaced
+  names: { plural: widgets, singular: widget, kind: Widget }
+  versions: [{ name: v1, served: true, storage: true, schema: { openAPIV3Schema: { type: object } } }]
+EOF</code></pre></div>
+              <p class="expect"><b>Expect</b>the namespace is <code>lab-&lt;id&gt;</code>; both creates succeed; on the node <code>sudo k3s kubectl get crd widgets.crucible.test</code> is <i>NotFound</i> and there is no namespace <code>scratch</code>.</p></div></li>
+          <li class="item" data-id="ho-lb"><label><input type="checkbox" id="c-ho-lb"><span class="t">No load balancer</span></label>
+            <div class="body"><div class="cmd"><pre><code>kubectl -n scratch create service loadbalancer s --tcp=80</code></pre></div>
+              <p class="expect"><b>Expect</b>refused with <i>exceeded quota: lab-quota</i>; the node has no new <code>LoadBalancer</code> service.</p></div></li>
+          <li class="item" data-id="ho-size"><label><input type="checkbox" id="c-ho-size"><span class="t">A bigger lab waits for an approver</span></label>
+            <div class="body"><p>In a test training, give a cluster lab <code>cluster.resources: {memory: 3Gi}</code> and start it on Crucible's cluster.</p>
+              <p class="expect"><b>Expect</b>the start button reads <b>Request approval</b>; the request card shows the <b>Resources</b> panel (asks for beside most per lab, and the node's room as meters, with <i>N of 3 hosted labs running</i>); approving it starts the lab.</p></div></li>
+          <li class="item" data-id="ho-ceiling"><label><input type="checkbox" id="c-ho-ceiling"><span class="t">Too big is refused</span></label>
+            <div class="body"><p>Give the lab <code>cluster.resources: {memory: 12Gi}</code>.</p>
+              <p class="expect"><b>Expect</b>the panel marks memory <i>Over the limit</i>, the start button is off, and a start says <i>This lab asks for 12Gi of memory; Crucible's cluster allows at most 8Gi per lab. Tell the training's editors.</i></p></div></li>
+          <li class="item" data-id="ho-cap"><label><input type="checkbox" id="c-ho-cap"><span class="t">The cap</span></label>
+            <div class="body"><p>Start hosted labs as three different people, then a fourth; approve a waiting bigger request while three run.</p>
+              <p class="expect"><b>Expect</b>the fourth start says <i>Crucible's cluster is full right now (3 labs running). Try again later, or pick a cluster of your own.</i>; the approval says <i>… Approve it again when a lab ends.</i> and the request stays waiting. A double click on Start gives one lab.</p></div></li>
+          <li class="item" data-id="ho-end"><label><input type="checkbox" id="c-ho-end"><span class="t">End leaves nothing</span></label>
+            <div class="body"><p><b>End lab</b>, then on the node:</p>
+              <div class="cmd"><pre><code>sudo k3s kubectl get ns | grep lab-</code></pre></div>
+              <p class="expect"><b>Expect</b>the loader says it is being removed from Crucible's cluster; within a minute or two no <code>lab-&lt;id&gt;</code> namespace is left.</p></div></li>
+          <li class="item" data-id="ho-bedtime"><label><input type="checkbox" id="c-ho-bedtime"><span class="t">Bedtime ends hosted labs</span></label>
+            <div class="body"><p>With a hosted lab running, run <code>crucible aws sleep</code> (or wait for <code>labs_sleep_cron</code>).</p>
+              <p class="expect"><b>Expect</b>once every AWS lab sleeps, the hosted lab ends: its page reads <i>Crucible's cluster stops for the night, which ends the labs on it. Start it again in the morning.</i>; its namespace is gone before the node stops; no lab starts until the morning.</p></div></li>
         </ul>
       </section>
 

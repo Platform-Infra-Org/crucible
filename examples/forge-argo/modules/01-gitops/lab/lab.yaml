@@ -1,0 +1,49 @@
+id: argo-gitops
+runtime: cluster
+ttl: 2h
+idle_timeout: 30m
+task_order: linear
+cluster:
+  cluster_wide: true          # Argo CD brings its own CRDs and cluster roles
+  charts:
+    - {name: argocd, path: charts/argocd, timeout: 10m}
+terminals:
+  - { name: shell }
+tasks:
+  - id: t1-up
+    instructions: tasks/01-up.md
+    check: { ready: [argocd] }
+    points: 1
+    hints:
+      - text: "Argo CD takes a few minutes to start. `kubectl get pods -n $LAB_NAMESPACE` shows which pods are still coming up."
+  - id: t2-login
+    instructions: tasks/02-login.md
+    check: { script: checks/02-login.sh }
+    points: 1
+    hints:
+      - text: "Run `argocd login --core`. If you pointed kubectl at another namespace, point it back first: `kubectl config set-context --current --namespace $LAB_NAMESPACE`."
+  - id: t3-app
+    instructions: tasks/03-app.md
+    check: { script: checks/03-app.sh }
+    points: 2
+    hints:
+      - text: "`argocd app create guestbook --repo https://github.com/argoproj/argocd-example-apps --path guestbook --dest-server https://kubernetes.default.svc --dest-namespace guestbook --sync-option CreateNamespace=true`"
+  - id: t4-sync
+    instructions: tasks/04-sync.md
+    check: { script: checks/04-sync.sh }
+    points: 2
+    hints:
+      - text: "`argocd app sync guestbook`, then `argocd app get guestbook` to see its sync and health status."
+  - id: t5-drift
+    instructions: tasks/05-drift.md
+    check: { script: checks/05-drift.sh }
+    points: 2
+    hints:
+      - text: "Scale the deployment in the `guestbook` namespace: `kubectl -n guestbook scale deploy guestbook-ui --replicas=3`."
+      - text: "Argo CD notices on its own, but only within a few minutes. `argocd app get guestbook --refresh` makes it look now."
+  - id: t6-heal
+    instructions: tasks/06-heal.md
+    check: { script: checks/06-heal.sh }
+    points: 2
+    hints:
+      - text: "`argocd app sync guestbook` puts the replica count back to what git says."

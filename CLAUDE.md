@@ -21,6 +21,7 @@ writes content edits back to git as a bot. Configuration and people live in Post
     teardown and troubleshooting, with how to check each one. Update it when `deploy/aws`, `internal/awsops` or
     `docs/runbooks/aws.md` changes.
   - `docs/ssm-access.html`: reaching the app over a Session Manager port-forward when the VPC has no inbound path.
+  - `docs/renovate.html`: keeping dependencies current: what Renovate watches in this repo, a ready `renovate.json` and CI check for training repos, and the platform team's steps. Update it when `renovate.json` changes.
   - `docs/terraform-vs-crossplane.html`: how each would run an AWS lab, with diagrams, and the trade-offs here.
   - `docs/cli.md`: every `crucible` command and flag with its purpose, grouped by task. Update it when a command or flag
     changes (`cmd/crucible`).

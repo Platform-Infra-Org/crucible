@@ -23,8 +23,16 @@ can ask again within the hour without a new approval.
 ## The queue
 
 Each request shows who asked, the estimate and how it was worked out, who it is waiting for, the owning team's and the
-training's spend this month, the training's schedule, and the trainee's recent labs. Add a note if you like, then
-**Approve** or **Reject**. An approved lab starts at once; the trainee gets an email either way.
+training's spend this month, the training's schedule, and the trainee's recent labs. A lab on Crucible's cluster reads *Free: runs on Crucible's cluster* as its estimate and shows a **size panel**. It
+opens with what decides it: *Bigger than a default lab: it needs your approval*, and *No room right now* when approving
+now would only make it fail to start (the trainee can start it again within an hour without asking). Then one row per
+value (CPU and memory reserved and limited, pods, storage): what it asks for beside the most one lab may have, with
+*Over the limit* on any value past it. Last, the room: what the lab reserves against what is free now, then CPU and
+memory reserved by labs, by Crucible, by the system, and free, each a captioned meter with "x of y", plus how many
+hosted labs are running. Add a note if you like, then
+**Approve** or **Reject**. An approved lab starts at once; the trainee gets an email either way. A lab on Crucible's
+cluster takes one of its few slots only once you approve it: when they are all taken, Approve says *Crucible's cluster
+is full right now (3 labs running). Approve it again when a lab ends.* and the request waits.
 
 You can't approve while labs are paused or the training's schedule window is closed.
 

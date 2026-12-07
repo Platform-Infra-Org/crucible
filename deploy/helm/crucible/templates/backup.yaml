@@ -13,6 +13,9 @@ spec:
       template:
         spec:
           restartPolicy: OnFailure
+          priorityClassName: crucible-platform
+          hostNetwork: true   # the node role uploads the snapshot; the node's metadata hop limit is 1
+          dnsPolicy: ClusterFirstWithHostNet
           containers:
             - name: backup
               image: {{ .Values.postgres.image }}

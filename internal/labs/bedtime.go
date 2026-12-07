@@ -202,10 +202,40 @@ func (s *Service) bedtimeStep(ctx context.Context) {
 		s.sleepSoon(ctx, inst)
 	}
 	if awake, err := AwakeAWSLabs(ctx, s.DB); err == nil && len(awake) == 0 {
+		// Every aws lab sleeps, so the node stops next. A hosted lab's vCluster can't survive that: it ends, and the node
+		// waits until it is gone.
+		if s.endHostedLabs(ctx) {
+			return
+		}
 		if tag, _ := s.DB.Exec(ctx, `UPDATE platform_bedtime SET phase = 'asleep' WHERE phase <> 'asleep'`); tag.RowsAffected() > 0 {
 			_, _ = s.DB.Exec(ctx, `UPDATE aws_ops SET forge_slept_at = $1`, s.Now())
 		}
 	}
+}
+
+// endHostedLabs ends every lab on Crucible's cluster for the night (end reason bedtime) and says whether any is
+// still being made, running or being removed.
+func (s *Service) endHostedLabs(ctx context.Context) (left bool) {
+	rows, err := s.DB.Query(ctx, `SELECT `+instCols+` FROM lab_instances WHERE runtime = 'cluster' AND cluster_context = $1
+		AND state IN ('provisioning', 'ready')`, HostedContext)
+	if err != nil {
+		s.Log.Error("bedtime: listing hosted labs failed", "err", err)
+		return true
+	}
+	hosted, err := collectInst(rows)
+	if err != nil {
+		s.Log.Error("bedtime: listing hosted labs failed", "err", err)
+		return true
+	}
+	for _, inst := range hosted {
+		s.destroy(ctx, inst, "bedtime")
+	}
+	var n int
+	if err := s.DB.QueryRow(ctx, hostedCountSQL, HostedContext).Scan(&n); err != nil {
+		s.Log.Error("bedtime: counting hosted labs failed", "err", err)
+		return true
+	}
+	return n > 0
 }
 
 // sleepSoon puts the lab to sleep in the background, in its own slot (a destroy keeps the lab id's). A failed sleep is

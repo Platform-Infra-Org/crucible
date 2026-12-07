@@ -5,6 +5,7 @@ import type { Approval, Spend, Tier } from '../types'
 import { labStateWords } from '../lib/labState'
 import { SmithMark } from '../components/SmithMark'
 import { ErrorBox } from '../components/ErrorBox'
+import { ResourcesPanel } from '../components/ResourcesPanel'
 import { Loader } from '../components/Loader'
 import { toast } from '../lib/alerts'
 import { hours, usd } from '../lib/money'
@@ -61,7 +62,8 @@ function ApprovalCard({ a, onDone }: { a: Approval; onDone: () => void }) {
         {ext && a.extend_until && <><dt>Until</dt><dd>{new Date(a.extend_until).toLocaleString()}</dd></>}
         <dt>Estimate</dt>
         <dd data-testid="estimate">
-          {usd(a.estimate_usd)} {ext ? `(${usd(a.hourly_usd)}/h, the whole lab with the extension, ${a.runtime})` : `(${usd(a.hourly_usd)}/h × ${hours(a.ttl_s)}, ${a.runtime})`}
+          {!ext && a.capacity && a.estimate_usd === 0 ? `Free: runs on Crucible's cluster for ${hours(a.ttl_s)}`
+            : `${usd(a.estimate_usd)} ${ext ? `(${usd(a.hourly_usd)}/h, the whole lab with the extension, ${a.runtime})` : `(${usd(a.hourly_usd)}/h × ${hours(a.ttl_s)}, ${a.runtime})`}`}
         </dd>
         <dt>Waiting for</dt>
         <dd>
@@ -77,6 +79,7 @@ function ApprovalCard({ a, onDone }: { a: Approval; onDone: () => void }) {
         <dt>Recent labs</dt>
         <dd>{a.recent.length === 0 ? 'none' : a.recent.map((r) => `${r.module} (${labStateWords[r.state]}${r.end_reason ? `, ${r.end_reason}` : ''})`).join(' · ')}</dd>
       </dl>
+      {a.capacity && <ResourcesPanel capacity={a.capacity} />}
       <div className="row">
         <label>Note <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></label>
         <button className="primary" disabled={busy} onClick={() => decide(true)}>Approve</button>

@@ -1,0 +1,30 @@
+# Values for the argo-cd dependency. Only what the lab needs: no sign-in broker, no notifications.
+# The ApplicationSet controller stays at one small replica: the chart always renders its Service, and a Service with no
+# ready endpoints keeps `crucible ready argocd` (task 1) from ever passing.
+# Sized to fit a default lab (750m and 2Gi reserved, the vCluster and toolbox included): about 325m and 770Mi here.
+argo-cd:
+  dex:
+    enabled: false
+  notifications:
+    enabled: false
+  applicationSet:
+    replicas: 1
+    resources:
+      requests: { cpu: 25m, memory: 64Mi }
+      limits: { cpu: 250m, memory: 256Mi }
+  controller:
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: "1", memory: 1Gi }
+  repoServer:
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: "1", memory: 1Gi }
+  server:
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  redis:
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { cpu: 500m, memory: 256Mi }

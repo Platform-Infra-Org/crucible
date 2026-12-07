@@ -50,8 +50,8 @@ run "node_is_locked_down" {
   command = plan
 
   assert {
-    condition     = aws_instance.node.metadata_options[0].http_tokens == "required" && aws_instance.node.metadata_options[0].http_put_response_hop_limit == 2
-    error_message = "IMDSv2 required with hop limit 2"
+    condition     = aws_instance.node.metadata_options[0].http_tokens == "required" && aws_instance.node.metadata_options[0].http_put_response_hop_limit == 1
+    error_message = "IMDSv2 required with hop limit 1: no token response reaches a pod on the pod network (spec 2026-12-01 section 10)"
   }
   assert {
     condition     = toset([for r in aws_security_group.web.ingress : r.from_port]) == toset([80, 443])
@@ -287,6 +287,83 @@ run "toolbox_image_reaches_helm" {
     condition     = yamldecode(aws_ssm_parameter.helm_values.value).toolboxImage == "ghcr.io/example/crucible-toolbox@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     error_message = "toolbox_image must reach the helm values deploy.sh passes (toolboxImage)"
   }
+}
+
+run "hosted_cluster_labs_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = false, maxLabs = 3, maxLab = { cpu = "4", memory = "8Gi", cpu_limit = "16", memory_limit = "16Gi", pods = "100", storage = "50Gi" } }
+    error_message = "cluster labs on Crucible's cluster stay off unless hosted_cluster_labs is set"
+  }
+}
+
+run "hosted_cluster_labs_reach_helm" {
+  command = plan
+  variables {
+    hosted_cluster_labs     = true
+    hosted_cluster_max_labs = 5
+    hosted_cluster_max_lab  = { memory = "12Gi", pods = "150" }
+  }
+  assert {
+    condition     = yamldecode(aws_ssm_parameter.helm_values.value).hostedClusterLabs == { enabled = true, maxLabs = 5, maxLab = { memory = "12Gi", pods = "150" } }
+    error_message = "hosted_cluster_labs, hosted_cluster_max_labs and hosted_cluster_max_lab must reach the helm values deploy.sh passes (hostedClusterLabs)"
+  }
+}
+
+run "hosted_cluster_max_lab_values_are_quantities" {
+  command = plan
+  variables {
+    hosted_cluster_max_lab = { memory = "lots" }
+  }
+  expect_failures = [var.hosted_cluster_max_lab]
+}
+
+run "hosted_cluster_max_lab_values_are_positive" {
+  command = plan
+  variables {
+    hosted_cluster_max_lab = { cpu = "0m" }
+  }
+  expect_failures = [var.hosted_cluster_max_lab]
+}
+
+run "hosted_cluster_max_lab_pods_are_whole" {
+  command = plan
+  variables {
+    hosted_cluster_max_lab = { pods = "1.5" }
+  }
+  expect_failures = [var.hosted_cluster_max_lab]
+}
+
+run "hosted_cluster_max_lab_takes_quantities" {
+  command = plan
+  variables {
+    hosted_cluster_max_lab = { cpu = "1500m", memory = "0.5Gi", cpu_limit = "16", memory_limit = "16Gi", pods = "100", storage = "50Gi" }
+  }
+}
+
+run "hosted_cluster_max_lab_keys_are_known" {
+  command = plan
+  variables {
+    hosted_cluster_max_lab = { gpu = "1" }
+  }
+  expect_failures = [var.hosted_cluster_max_lab]
+}
+
+run "hosted_cluster_max_labs_must_be_a_positive_whole_number" {
+  command = plan
+  variables {
+    hosted_cluster_max_labs = 0
+  }
+  expect_failures = [var.hosted_cluster_max_labs]
+}
+
+run "hosted_cluster_max_labs_must_be_whole" {
+  command = plan
+  variables {
+    hosted_cluster_max_labs = 2.5
+  }
+  expect_failures = [var.hosted_cluster_max_labs]
 }
 
 run "toolbox_image_must_be_pinned_by_digest" {

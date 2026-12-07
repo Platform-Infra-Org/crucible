@@ -23,6 +23,7 @@ import (
 	hcljson "github.com/hashicorp/hcl/v2/json"
 	"github.com/zclconf/go-cty/cty"
 	"gopkg.in/yaml.v3"
+	"k8s.io/apimachinery/pkg/api/resource"
 
 	"crucible/internal/agentproto"
 	"crucible/internal/pricing"
@@ -1478,8 +1479,63 @@ var exactVersion = regexp.MustCompile(`^v?\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$`)
 var kindLine = regexp.MustCompile(`(?m)^kind:\s*["']?([A-Za-z]+)`)
 var safePath = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 
-// maxChartTimeouts bounds a lab's install inside the server's 15m provisioning budget, with room for the rest.
-const maxChartTimeouts = 12 * time.Minute
+// MaxChartTimeouts bounds a lab's install inside the server's 15m provisioning budget (a lab on the trainee's cluster),
+// with room for the rest.
+const MaxChartTimeouts = 12 * time.Minute
+
+// labResources checks cluster.resources: valid, positive quantities, cpu, memory and pods at least the floor
+// (MinLabResources, MinLabPods), requests within limits, pods at most MaxLabPods.
+func (l *loader) labResources(lf string, r *LabResources) {
+	if r == nil {
+		return
+	}
+	qty := map[string]resource.Quantity{}
+	for _, f := range []struct{ name, v string }{{"cpu", r.CPU}, {"memory", r.Memory}, {"cpu_limit", r.CPULimit}, {"memory_limit", r.MemoryLimit}, {"storage", r.Storage}} {
+		if f.v == "" {
+			continue
+		}
+		q, err := resource.ParseQuantity(f.v)
+		switch {
+		case err != nil:
+			l.add(lf, "cluster.resources.%s: %q is not a quantity (use 1500m, 4, 6Gi)", f.name, f.v)
+		case q.Sign() <= 0:
+			l.add(lf, "cluster.resources.%s: %q must be more than zero", f.name, f.v)
+		default:
+			qty[f.name] = q
+		}
+	}
+	// The vCluster, its CoreDNS and the toolbox need this much of any lab.
+	for _, name := range []string{"cpu", "memory"} {
+		if q, ok := qty[name]; ok && q.Cmp(resource.MustParse(MinLabResources[name])) < 0 {
+			l.add(lf, "cluster.resources.%s: %s is less than %s, what the lab's virtual cluster and toolbox need", name, q.String(), MinLabResources[name])
+		}
+	}
+	// A side left out counts at its default, so {memory: 10Gi} is checked against the default 8Gi limit.
+	for _, p := range [][2]string{{"cpu", "cpu_limit"}, {"memory", "memory_limit"}} {
+		req, lim := resource.MustParse(DefaultLabResources[p[0]]), resource.MustParse(DefaultLabResources[p[1]])
+		bad := false
+		if q, ok := qty[p[0]]; ok {
+			req = q
+		} else if r.field(p[0]) != "" {
+			bad = true // already reported
+		}
+		if q, ok := qty[p[1]]; ok {
+			lim = q
+		} else if r.field(p[1]) != "" {
+			bad = true
+		}
+		if !bad && req.Cmp(lim) > 0 {
+			l.add(lf, "cluster.resources.%s (%s) is more than %s (%s); a field left out counts at its default", p[0], req.String(), p[1], lim.String())
+		}
+	}
+	switch {
+	case r.Pods == nil:
+	case *r.Pods < MinLabPods:
+		l.add(lf, "cluster.resources.pods: %d is less than %d, what the lab's virtual cluster and toolbox need", *r.Pods, MinLabPods)
+	case *r.Pods > MaxLabPods:
+		l.add(lf, "cluster.resources.pods: %d must be from %d to %d", *r.Pods, MinLabPods, MaxLabPods)
+	}
+}
 
 // clusterLab checks a runtime: cluster lab's charts (spec 2026-10-11 §1).
 func (l *loader) clusterLab(dir, lf string, lab *Lab) {
@@ -1490,11 +1546,12 @@ func (l *loader) clusterLab(dir, lf string, lab *Lab) {
 		l.add(lf, "cluster labs now install Helm charts: add cluster.charts (compose files are for laptop labs)")
 		return
 	}
+	l.labResources(lf, lab.Cluster.Resources)
 	seen := map[string]bool{}
 	var total time.Duration
 	defer func() {
-		if total > maxChartTimeouts {
-			l.add(lf, "the charts' timeouts add up to %s; keep them within %s (a lab has 15m to start)", total, maxChartTimeouts)
+		if total > MaxChartTimeouts {
+			l.add(lf, "the charts' timeouts add up to %s; keep them within %s (a lab has 15m to start)", total, MaxChartTimeouts)
 		}
 	}()
 	for i := range lab.Cluster.Charts {

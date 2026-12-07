@@ -35,14 +35,15 @@ docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/cluster.ym
 echo "== kind cluster"
 kind get clusters 2>/dev/null | grep -qx "$name" || kind create cluster --name "$name" --image "${KIND_NODE_IMAGE:-kindest/node:v1.34.11}" --wait 180s
 
-echo "== crucible service account, RBAC and admission policy from the chart"
+echo "== crucible service account, RBAC, admission policy and priority class from the chart"
 kubectl --context "$ctx" create namespace crucible --dry-run=client -o yaml | kubectl --context "$ctx" apply -f -
 render() { # $1 = true for the dev (privileged) policy, false for the production policy (baseline PSA required)
   helm template crucible deploy/helm/crucible -n crucible --set clusterLabs.unsafePrivileged="$1" \
     --set clusterLabs.iUnderstandPrivilegedLabsAreUnsafe="$1" \
-    --set backup.bucket=unused --set backup.region=unused --set oidc.issuer=https://unused --show-only templates/rbac.yaml \
+    --set backup.bucket=unused --set backup.region=unused --set oidc.issuer=https://unused --show-only templates/rbac.yaml --show-only templates/priorityclass.yaml \
     --set awsLabs.enabled=true --set awsLabs.labRoleArn=unused --set awsLabs.opsRoleArn=unused --set awsLabs.stateBucket=unused \
     --set awsLabs.planRoleArn=unused --set awsLabs.exportBucket=unused --set awsLabs.exportName=unused \
+    --set clusterLabs.enabled=true --set hostedClusterLabs.enabled=true --set toolboxImage=crucible-toolbox:e2e \
     | kubectl --context "$ctx" apply -f -   # no -n: the estimates Role and RoleBinding live in crucible-estimates
 }
 render true
@@ -92,6 +93,15 @@ CRUCIBLE_TEST_KUBECONFIG="$root/.local/kind/kubeconfig" CRUCIBLE_TEST_STRICT=1 \
   go test -tags cluster -run TestClusterPSAPolicy -count=1 -timeout 5m -v ./internal/labs/
 render true # the dev policy for the real run: lab pods are privileged on kind
 
+echo "== the admission policies type-check cleanly on the API server"
+vaps() { kubectl --context "$ctx" get validatingadmissionpolicy -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.generation} {.status.observedGeneration} {.status.typeChecking.expressionWarnings}{"\n"}{end}'; }
+for i in $(seq 31); do
+  awk '$2 != $3 { bad=1 } END { exit bad }' <<<"$(vaps)" && break
+  [ "$i" -lt 31 ] || { echo "the admission policies were not type-checked within 30s:"; vaps; exit 1; }
+  sleep 1
+done
+if awk 'NF > 3 { print; bad=1 } END { exit !bad }' <<<"$(vaps)"; then echo "admission policy type-check warnings (above)"; exit 1; fi
+
 echo "== aws labs: the service account may delete pods only inside lab namespaces"
 kubectl --context "$ctx" create namespace lab-e2edelete --dry-run=client -o yaml | kubectl --context "$ctx" apply -f -
 kubectl --context "$ctx" label namespace lab-e2edelete crucible.io/lab=e2edelete --overwrite >/dev/null
@@ -106,13 +116,42 @@ kubectl --kubeconfig .local/kind/kubeconfig -n lab-e2edelete delete pod victim -
 kubectl --context "$ctx" delete namespace lab-e2edelete --wait=false >/dev/null
 echo "denied outside lab namespaces, allowed inside"
 
+echo "== hosted labs: the service account reads the room (nodes, quotas, its own pods) and nothing more"
+sa() { kubectl --kubeconfig .local/kind/kubeconfig auth can-i "$@"; }
+for can in "list nodes" "list resourcequotas -A" "list pods -n crucible"; do
+  sa $can >/dev/null || { echo "the service account cannot $can"; exit 1; }
+done
+for cannot in "list pods -A" "list pods -n kube-system" "get secrets -n crucible" "update nodes"; do
+  sa $cannot >/dev/null 2>&1 && { echo "the service account may $cannot"; exit 1; }
+done
+echo "reads the room, nothing more"
+
+echo "== toolbox image for cluster labs (the browser run's agent, and hosted labs on kind)"
+make toolbox TOOLBOX_TAG=e2e
+kind load docker-image crucible-toolbox:e2e --name "$name"
+
+echo "== pre-load the images hosted labs and the tests pull, so a cold run never waits on a registry inside a chart's timeout"
+# The vCluster chart's images (vcluster-oss and its kubernetes binaries) come from the chart in the toolbox image; CoreDNS
+# is what that vCluster version deploys; the rest are the IMDS guard (labImage), Forge 101's chart and the tests' pods.
+vc_images=$(docker run --rm --entrypoint sh crucible-toolbox:e2e -c \
+  'helm template vc "$VCLUSTER_CHART" -n lab-x -f /opt/crucible/vcluster/values.yaml' | sed -n 's/^ *image: "\{0,1\}\([^" ]*\)"\{0,1\}$/\1/p' | sort -u)
+lab_image=$(sed -n 's/^\tlabImage *= *"\([^"]*\)".*/\1/p' internal/labs/cluster_objects.go)
+for img in $vc_images $lab_image "${VCLUSTER_COREDNS_IMAGE:-coredns/coredns:1.12.4}" nginx:1.27-alpine nginx:1.29-alpine busybox:1.37 alpine:3.22; do
+  { docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img" >/dev/null; } &&
+    kind load docker-image "$img" --name "$name" >/dev/null 2>&1 || echo "note: could not pre-load $img; the node pulls it"
+done
+
+echo "== hosted cluster lab: Forge 101 in a vCluster on kind, as the crucible service account, isolation included"
+CRUCIBLE_TEST_KUBECONFIG="$root/.local/kind/kubeconfig" CRUCIBLE_TEST_ADMIN_KUBECONFIG="$KUBECONFIG" \
+  CRUCIBLE_TEST_TOOLBOX=crucible-toolbox:e2e CRUCIBLE_TEST_PROBE_IP="$probe_ip" CRUCIBLE_TEST_API_IP="$api_ip" \
+  CRUCIBLE_CLUSTER_PRIVILEGED=1 \
+  go test -tags cluster -run TestHostedClusterLabOnKind -count=1 -timeout 25m -v ./internal/labs/
+
 echo "== cluster runner against kind (and an aws lab's workspace and terraform pod cannot reach IMDS)"
 CRUCIBLE_TEST_KUBECONFIG="$root/.local/kind/kubeconfig" CRUCIBLE_TEST_PROBE_IP="$probe_ip" CRUCIBLE_TEST_API_IP="$api_ip" \
   CRUCIBLE_TEST_NODE_IP="$node_ip" CRUCIBLE_TEST_DNS_POD="$dns_pod" CRUCIBLE_CLUSTER_PRIVILEGED=1 \
   go test -tags cluster -run 'TestAWSLabEgressOnKind' -count=1 -timeout 20m -v ./internal/labs/
 
-echo "== toolbox image for cluster labs"
-make toolbox TOOLBOX_TAG=e2e
 # the agent the spec spawns uses the kind cluster's own kubeconfig, never ~/.kube/config
 export CRUCIBLE_E2E_KUBECONFIG="$root/.local/kind/admin.kubeconfig"
 

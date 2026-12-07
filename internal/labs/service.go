@@ -193,6 +193,7 @@ type ModuleLab struct {
 	Lab            *View              `json:"lab"`
 	ClusterWide    bool               `json:"cluster_wide,omitempty"`
 	Contexts       []ap.KubeContext   `json:"contexts,omitempty"`
+	Capacity       *CapacityView      `json:"capacity,omitempty"` // a cluster lab when Crucible's cluster is offered
 }
 
 const instCols = `id, user_id, team, training, module, sha, runtime, state, error, created_at, ready_at, ends_at,
@@ -435,7 +436,7 @@ func (s *Service) view(ctx context.Context, inst *Instance) (*View, error) {
 		OpenTerminals: s.openTabs(inst.ID),
 		ServerNow:     s.Now(), EndsAt: inst.EndsAt, LimitReason: inst.LimitReason, EndReason: inst.EndReason,
 		IdleWarningS: int(inst.IdleWarning.Seconds()), IdleTimeoutS: int(inst.IdleTimeout.Seconds()),
-		EstimateUSD: inst.EstimateUSD, Tier: inst.Tier, OverCap: inst.OverCap, CapReason: inst.CapReason, EscalateAt: inst.EscalateAt, DecidedBy: inst.DecidedBy, DecisionNote: inst.DecisionNote, ClusterContext: inst.ClusterContext, SleptAs: inst.SleptAs, SleptAt: inst.SleptAt, WokeAt: inst.WokeAt, SelfReported: selfReported(inst.Runtime), Complete: true,
+		EstimateUSD: inst.EstimateUSD, Tier: inst.Tier, OverCap: inst.OverCap, CapReason: inst.CapReason, EscalateAt: inst.EscalateAt, DecidedBy: inst.DecidedBy, DecisionNote: inst.DecisionNote, ClusterContext: inst.ClusterContext, SleptAs: inst.SleptAs, SleptAt: inst.SleptAt, WokeAt: inst.WokeAt, SelfReported: selfReported(inst.Runtime, inst.ClusterContext), Complete: true,
 		LabReview: rv.Feedback()}
 	for _, t := range lab.Tasks {
 		tv := TaskView{ID: t.ID, Title: taskTitle(lab, t), Status: statuses[t.ID], Points: t.Points,
@@ -510,6 +511,11 @@ func (s *Service) provisionLog(ctx context.Context, labID string) ([]string, err
 	})
 }
 
+// live: the trainee has this lab, or is waiting for it; a Start returns it rather than starting another.
+func live(in *Instance) bool {
+	return in != nil && slices.Contains([]State{PendingApproval, Provisioning, Ready, Asleep, Waking}, in.State)
+}
+
 func (s *Service) active(ctx context.Context, userID int64, team, training, module string) (*Instance, error) {
 	inst, err := scanInst(s.DB.QueryRow(ctx, `SELECT `+instCols+` FROM lab_instances
 		WHERE user_id = $1 AND team = $2 AND training = $3 AND module = $4 ORDER BY created_at DESC LIMIT 1`,
@@ -544,7 +550,15 @@ func (s *Service) ModuleLab(ctx context.Context, u *auth.User, team, training, m
 	} else if err != nil {
 		out.RuntimeReady, out.RuntimeMessage = false, strings.TrimSuffix(err.Error(), ": "+apperr.Unavailable.Error())
 	}
-	if q, err := s.quote(ctx, st.Platform, u, team, training, module, m.Lab); err != nil {
+	if cl, ok := s.Runners[m.Lab.Runtime].(ClusterLabRunner); ok && cl.Hosted != nil {
+		// the cluster itself only to those who may approve a request for this lab (hosted labs cost $0)
+		v, err := s.capacityView(ctx, cl, m.Lab, rbac.Checker{P: st.Platform}.MayApprove(u.Email, "", team, training, 0, false))
+		if err != nil {
+			s.Log.Warn("reading Crucible's cluster for the lobby failed", "err", err)
+		}
+		out.Capacity = v
+	}
+	if q, err := s.quote(ctx, st.Platform, u, team, training, module, m.Lab, nil); err != nil {
 		// only our own user-facing messages reach the trainee; anything else (estimator, DB) is logged
 		switch {
 		case errors.Is(err, apperr.Unavailable):
@@ -605,7 +619,8 @@ type quote struct {
 	Blocked     string // why no request can be made right now (Tasks 7, 8); "" = it can
 }
 
-func (s *Service) quote(ctx context.Context, p *config.Platform, u *auth.User, team, training, module string, lab *content.Lab) (*quote, error) {
+// hosted is set when the lab is to run on Crucible's cluster: its size may need an approver, and it must fit.
+func (s *Service) quote(ctx context.Context, p *config.Platform, u *auth.User, team, training, module string, lab *content.Lab, hosted *ClusterLabRunner) (*quote, error) {
 	est := s.Estimators[lab.Runtime]
 	if est == nil {
 		return nil, apperr.Wrap(apperr.Unavailable, fmt.Sprintf("no cost estimate is available for %s labs", lab.Runtime))
@@ -622,6 +637,9 @@ func (s *Service) quote(ctx context.Context, p *config.Platform, u *auth.User, t
 	q := &quote{Timing: ResolveTiming(lab, p.Teams[team].Programs[training].LabDefaults), HourlyUSD: hourly}
 	q.EstimateUSD = roundEstimate(hourly * q.Timing.TTL.Hours())
 	q.Tier = rbac.Tier(lab.Runtime, q.EstimateUSD, *p.Settings.CostTiers)
+	if hosted != nil && q.Tier == rbac.TierAuto && AboveDefault(ResourcesOf(lab)) {
+		q.Tier = rbac.TierApprover // larger than the default on Crucible's cluster (spec 2026-12-01 §9); a higher tier stays
+	}
 	if q.Tier != rbac.TierAuto {
 		again, err := s.recentlyApproved(ctx, u.ID, team, training, module)
 		if err != nil {
@@ -670,7 +688,32 @@ func (s *Service) quote(ctx context.Context, p *config.Platform, u *auth.User, t
 			q.Blocked = diskFullMsg
 		}
 	}
+	if hosted != nil && q.Blocked == "" {
+		if q.Blocked, err = hosted.room(ctx, lab); err != nil {
+			return nil, err
+		}
+	}
 	return q, nil
+}
+
+// capacityView is a hosted lab's size beside the per-lab ceiling and whether it fits now, with the cluster itself
+// when withCluster. Nil and an error when the cluster can't be read.
+func (s *Service) capacityView(ctx context.Context, cl ClusterLabRunner, lab *content.Lab, withCluster bool) (*CapacityView, error) {
+	r := ResourcesOf(lab)
+	c, err := cl.capacity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.DB.QueryRow(ctx, hostedCountSQL, HostedContext).Scan(&c.HostedRunning); err != nil {
+		return nil, err
+	}
+	c.HostedMax = cl.maxHosted()
+	v := &CapacityView{Requested: viewOf(r), Ceiling: viewOf(cl.ceiling()), Fits: CheckFit(r, c) == nil,
+		AboveDefault: AboveDefault(r), OverCeiling: CheckCeiling(r, cl.ceiling()) != nil}
+	if withCluster {
+		v.Cluster = &c
+	}
+	return v, nil
 }
 
 // roundEstimate rounds up to the cent: a paid lab never rounds to free.
@@ -713,7 +756,11 @@ func (s *Service) recentlyApproved(ctx context.Context, userID int64, team, trai
 }
 
 func (s *Service) insert(ctx context.Context, in *Instance) error {
-	_, err := s.DB.Exec(ctx, `INSERT INTO lab_instances (id, user_id, team, training, module, sha, runtime, state,
+	return insertInstance(ctx, s.DB, in)
+}
+
+func insertInstance(ctx context.Context, db audit.Execer, in *Instance) error {
+	_, err := db.Exec(ctx, `INSERT INTO lab_instances (id, user_id, team, training, module, sha, runtime, state,
 		created_at, last_activity_at, ttl_s, idle_timeout_s, idle_warning_s, max_extension_s,
 		hourly_usd, estimate_usd, tier, over_cap, cap_reason, escalate_at, cluster_context)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
@@ -752,7 +799,7 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 	}
 	if inst, err := s.active(ctx, u.ID, team, training, module); err != nil {
 		return nil, err
-	} else if inst != nil && (slices.Contains([]State{PendingApproval, Provisioning, Ready, Asleep, Waking}, inst.State)) {
+	} else if live(inst) {
 		return s.view(ctx, inst)
 	}
 	cr, isCluster := r.(contextRunner)
@@ -764,7 +811,11 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 	case opt.Context != "":
 		return nil, apperr.Wrap(apperr.Invalid, "only cluster labs run on a cluster you pick")
 	}
-	q, err := s.quote(ctx, st.Platform, u, team, training, module, m.Lab)
+	var hosted *ClusterLabRunner
+	if cl, ok := r.(ClusterLabRunner); ok && opt.Context == HostedContext {
+		hosted = &cl
+	}
+	q, err := s.quote(ctx, st.Platform, u, team, training, module, m.Lab, hosted)
 	if err != nil {
 		return nil, err
 	}
@@ -785,17 +836,24 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 		at := escalateAt(st.Platform, team, training, now)
 		inst.EscalateAt = &at
 	}
-	err = s.insert(ctx, inst)
+	if hosted != nil {
+		err = s.insertHosted(ctx, inst, hosted.maxHosted())
+	} else {
+		err = s.insert(ctx, inst)
+	}
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // a concurrent Start won the race
-		existing, err := s.active(ctx, u.ID, team, training, module)
-		if err != nil {
-			return nil, err
-		}
-		if existing == nil {
+	// A concurrent Start won the race; for a hosted lab it may have taken the last slot, so "full" means it too.
+	if raced := errors.As(err, &pgErr) && pgErr.Code == "23505"; raced || hosted != nil && errors.Is(err, apperr.Conflict) {
+		existing, aerr := s.active(ctx, u.ID, team, training, module)
+		switch {
+		case aerr != nil:
+			return nil, aerr
+		case raced && existing != nil, live(existing): // a double click gets the lab its first click started
+			return s.view(ctx, existing)
+		case raced:
 			return nil, apperr.Wrap(apperr.Conflict, "the lab is changing state; try again")
 		}
-		return s.view(ctx, existing)
+		return nil, err
 	}
 	if err != nil {
 		return nil, err
@@ -810,6 +868,46 @@ func (s *Service) Start(ctx context.Context, u *auth.User, team, training, modul
 		s.notifyRequest(ctx, st.Platform, inst, u.Email, notify.LabPending)
 	}
 	return s.view(ctx, inst)
+}
+
+// hostedCountSQL counts the labs that hold a slot on Crucible's cluster ($1 HostedContext): those being made, running
+// or being removed. A request waiting for an approver holds none; its approval takes one (Decide).
+const hostedCountSQL = `SELECT count(*) FROM lab_instances WHERE runtime = 'cluster' AND cluster_context = $1
+	AND state IN ('provisioning', 'ready', 'destroying')`
+
+// hostedSlot takes the lock on Crucible's cluster's slots for tx and says how many are held; "" when one is free, else
+// why not (spec 2026-12-01, Decisions: cluster capacity). Under the lock, counting and taking a slot are one step, so
+// two starts, or a start and an approval, can't share the last slot.
+func hostedSlot(ctx context.Context, tx pgx.Tx, max int) (full bool, n int, err error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('crucible:hosted-labs'))`); err != nil {
+		return false, 0, err
+	}
+	if err := tx.QueryRow(ctx, hostedCountSQL, HostedContext).Scan(&n); err != nil {
+		return false, 0, err
+	}
+	return n >= max, n, nil
+}
+
+// insertHosted inserts a lab on Crucible's cluster; one that starts now (not waiting for an approver) needs a free slot.
+func (s *Service) insertHosted(ctx context.Context, in *Instance, max int) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
+	if in.State != PendingApproval {
+		full, n, err := hostedSlot(ctx, tx, max)
+		if err != nil {
+			return err
+		}
+		if full {
+			return apperr.Wrap(apperr.Conflict, fmt.Sprintf("Crucible's cluster is full right now (%d labs running). Try again later, or pick a cluster of your own.", n))
+		}
+	}
+	if err := insertInstance(ctx, tx, in); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // runner is the one way to reach a runtime: a row can outlive its runtime (cluster labs switched off after rows exist).
@@ -840,9 +938,13 @@ type labProvisioner interface {
 // Time limits per runtime. An aws lab runs terraform in pods with a 50-minute deadline (tfPod), so its provisioning
 // and destroy get longer than that, and the sweep calls them hung or stuck only after they had their full time.
 // The SQL in Sweep mirrors these.
-func provisionTimeout(runtime string) time.Duration {
-	if runtime == "aws" {
+// A hosted cluster lab waits for its vCluster installer pod (a 10-minute deadline), then every chart's timeout.
+func provisionTimeout(inst *Instance) time.Duration {
+	switch {
+	case inst.Runtime == "aws":
 		return 60 * time.Minute // sweep: hung after 65
+	case inst.Runtime == "cluster" && inst.ClusterContext == HostedContext:
+		return 10*time.Minute + content.MaxChartTimeouts + 3*time.Minute // 25m; sweep: hung after 30
 	}
 	return 15 * time.Minute // sweep: hung after 15
 }
@@ -864,7 +966,7 @@ func destroyTimeout(runtime string) time.Duration {
 func slowDestroy(runtime string) bool { return runtime == "aws" || runtime == "cluster" }
 
 func (s *Service) provision(ctx context.Context, inst *Instance, lab *content.Lab) {
-	ctx, cancel := context.WithTimeout(ctx, provisionTimeout(inst.Runtime))
+	ctx, cancel := context.WithTimeout(ctx, provisionTimeout(inst))
 	defer cancel()
 	r, err := s.runner(inst.Runtime)
 	s.event(ctx, inst.ID, "progress", "preparing workspace") // the loader shows these (spec §8.3)
@@ -1167,7 +1269,7 @@ func (s *Service) Check(ctx context.Context, u *auth.User, labID, taskID, answer
 		return nil, s.runnerErr(err)
 	}
 	if _, err := s.DB.Exec(ctx, `INSERT INTO check_runs (lab_id, task, exit_code, output, answer, self_reported)
-		VALUES ($1, $2, $3, $4, $5, $6)`, inst.ID, taskID, res.ExitCode, res.Output, answer, selfReported(inst.Runtime)); err != nil {
+		VALUES ($1, $2, $3, $4, $5, $6)`, inst.ID, taskID, res.ExitCode, res.Output, answer, selfReported(inst.Runtime, inst.ClusterContext)); err != nil {
 		return nil, err
 	}
 	if inst.Runtime == "cluster" {
@@ -1564,10 +1666,12 @@ func (s *Service) Sweep(ctx context.Context) {
 		   OR (state = 'waking' AND waking_since < $1 - interval '20 minutes')
 		   OR (state = 'ready' AND (ends_at <= $1 OR last_activity_at + idle_timeout_s * interval '1 second' <= $1))
 		   OR (state = 'provisioning' AND coalesce(decided_at, created_at) < $1 -
-		       CASE WHEN runtime = 'aws' THEN interval '65 minutes' ELSE interval '15 minutes' END)
+		       CASE WHEN runtime = 'aws' THEN interval '65 minutes'
+		            WHEN runtime = 'cluster' AND cluster_context = $2 THEN interval '30 minutes'
+		            ELSE interval '15 minutes' END)
 		   OR (state = 'destroying' AND destroyed_at < $1 -
 		       CASE runtime WHEN 'aws' THEN interval '70 minutes' WHEN 'cluster' THEN interval '12 minutes' ELSE interval '10 minutes' END)
-		   OR (state = 'pending_approval' AND escalate_at <= $1)`, now)
+		   OR (state = 'pending_approval' AND escalate_at <= $1)`, now, HostedContext)
 	if err != nil {
 		s.Log.Error("lab sweep query failed", "err", err)
 		return
@@ -1706,7 +1810,8 @@ func (s *Service) ReconcileAgent(ctx context.Context, userID int64, liveIDs []st
 		live[id] = true
 	}
 	rows, err := s.DB.Query(ctx, `SELECT `+instCols+` FROM lab_instances
-		WHERE user_id = $1 AND runtime IN ('local', 'cluster') AND state IN ('provisioning', 'ready')`, userID)
+		WHERE user_id = $1 AND runtime IN ('local', 'cluster') AND state IN ('provisioning', 'ready')
+		  AND NOT (runtime = 'cluster' AND cluster_context = $2)`, userID, HostedContext) // the laptop never has a hosted lab
 	if err != nil {
 		s.Log.Error("agent reconcile query failed", "user", userID, "err", err)
 		return
@@ -1741,7 +1846,10 @@ func (s *Service) ReconcileAgent(ctx context.Context, userID int64, liveIDs []st
 }
 
 // selfReported: results come from the trainee's machine (laptop labs, and cluster labs through the agent).
-func selfReported(runtime string) bool { return runtime == "local" || runtime == "cluster" }
+// Hosted cluster labs run their checks on the server, so they are not.
+func selfReported(runtime, clusterContext string) bool {
+	return runtime == "local" || (runtime == "cluster" && clusterContext != HostedContext)
+}
 
 // scriptBody is what a script step runs: a ready: check runs crucible ready in the toolbox, anything else its file.
 func scriptBody(lab *content.Lab, sc *content.Script) ([]byte, error) {

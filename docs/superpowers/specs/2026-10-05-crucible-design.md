@@ -379,7 +379,7 @@ Every transition is a River job, idempotent, recorded in `lab_events`. `failed` 
 
 For comparison, an EKS-based setup (control plane ~73 + ALB ~20 + NAT ~35 + RDS ~15 + nodes) starts above ~200/month. Upgrade path when one node is not enough: add k3s agent nodes (spot) for `cluster` labs, or move to the optional EKS module.
 
-**Instance role and IMDS:** the instance profile can write to the snapshot bucket. IMDSv2 is required with hop limit 2 so the backup CronJob can use the role. As a result, `cluster` lab pods must be blocked from `169.254.169.254` by NetworkPolicy (enforced when the cluster runner ships).
+**Instance role and IMDS:** the instance profile can write to the snapshot bucket. IMDSv2 is required with hop limit 1, so no pod on the pod network gets a token; the API and the backup CronJob, which use the role, run with `hostNetwork` (hosted cluster labs spec, section 10). Lab pods are also blocked from `169.254.169.254` by NetworkPolicy.
 
 **Hibernate levels**
 - **Sleep (scheduled, default for the AWS deployment):** labs are already destroyed at schedule-window end (§9.2). 30 minutes later, EventBridge Scheduler stops the instance and starts it again before the next window opens. While stopped, only disk, Elastic IP and S3 cost money (~10/month). `crucible aws wake` / `crucible aws sleep` do the same on demand.

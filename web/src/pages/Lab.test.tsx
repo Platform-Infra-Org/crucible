@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
-import { AsleepLab, CapNote, LabPage, LabWorkspace, WakingLab } from './Lab'
+import { AsleepLab, CapNote, LabPage, LabWorkspace, WakingLab, endMessage, quenching } from './Lab'
 import type { LabView, ModuleLab } from '../types'
 
 const clusterInfo = { title: 'Cluster heat', runtime: 'cluster', runtime_ready: false, runtime_message: 'Your laptop agent is offline.', lab: null, contexts: [] } as unknown as ModuleLab
@@ -107,4 +107,16 @@ test('a request over the account limit says it waits for an admin; over a team c
   expect(note('account')).toContain('Waiting for an admin: the forge&#x27;s monthly spend limit is reached.')
   expect(note('team')).toContain('This would pass a budget cap, so only an admin can approve it.')
   expect(renderToStaticMarkup(<CapNote lab={{ over_cap: false } as unknown as LabView} />)).toBe('')
+})
+
+test('bedtime ends a lab on Crucible\'s cluster, and says so', () => {
+  const ended = (cluster_context?: string) => endMessage({ end_reason: 'bedtime', cluster_context } as unknown as LabView)
+  expect(ended('crucible-hosted')).toBe("Crucible's cluster stops for the night, which ends the labs on it. Start it again in the morning.")
+  expect(ended()).toBe('Crucible went to sleep before your lab was ready. Start it again in the morning.')
+})
+
+test('a cluster lab being removed says from where', () => {
+  const q = (cluster_context: string) => quenching({ cluster_context } as unknown as LabView)
+  expect(q('crucible-hosted')).toBe("Quenching: removing the lab from Crucible's cluster…")
+  expect(q('kind-dev')).toBe('Quenching: removing the lab from your cluster…')
 })

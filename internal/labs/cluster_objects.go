@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	// renovate: datasource=docker depName=docker
 	labImage     = "docker:28-dind@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac" // dockerd + the compose plugin (multi-arch index); bump deliberately
 	labPod       = "lab"
 	labContainer = "dind"
@@ -68,6 +69,7 @@ func imdsGuardContainer() corev1.Container {
 type labObjects struct {
 	Namespace *corev1.Namespace
 	Quota     *corev1.ResourceQuota
+	Reserved  *corev1.ResourceQuota
 	Limits    *corev1.LimitRange
 	Network   *networkingv1.NetworkPolicy
 	Pod       *corev1.Pod
@@ -117,16 +119,6 @@ func clusterObjects(id, compose string, privileged bool) labObjects {
 		pod.Spec.RuntimeClassName = ptr.To(sysboxClass)
 		pod.Spec.HostUsers = ptr.To(false)
 	}
-	dns := networkingv1.NetworkPolicyEgressRule{
-		To: []networkingv1.NetworkPolicyPeer{{
-			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}},
-			PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}},
-		}},
-		Ports: []networkingv1.NetworkPolicyPort{
-			{Protocol: ptr.To(corev1.ProtocolUDP), Port: ptr.To(intstr.FromInt32(53))},
-			{Protocol: ptr.To(corev1.ProtocolTCP), Port: ptr.To(intstr.FromInt32(53))},
-		},
-	}
 	internet := networkingv1.NetworkPolicyEgressRule{
 		To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0", Except: blockedEgress}}},
 	}
@@ -140,6 +132,7 @@ func clusterObjects(id, compose string, privileged bool) labObjects {
 			corev1.ResourceLimitsMemory:           labLimits[corev1.ResourceMemory],
 			corev1.ResourceLimitsEphemeralStorage: labLimits[corev1.ResourceEphemeralStorage],
 		}}},
+		Reserved: reservedPriorities(ns, id),
 		Limits: &corev1.LimitRange{ObjectMeta: meta("lab-limits"), Spec: corev1.LimitRangeSpec{Limits: []corev1.LimitRangeItem{{
 			Type:           corev1.LimitTypeContainer,
 			Max:            corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("4Gi")},
@@ -149,9 +142,40 @@ func clusterObjects(id, compose string, privileged bool) labObjects {
 		Network: &networkingv1.NetworkPolicy{ObjectMeta: meta("lab-default-deny"), Spec: networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},
-			Egress:      []networkingv1.NetworkPolicyEgressRule{dns, internet},
+			Egress:      []networkingv1.NetworkPolicyEgressRule{dnsEgress(), internet},
 		}},
 		Pod: pod,
+	}
+}
+
+const reservedQuotaName = "lab-reserved-priorities"
+
+// reservedPriorities keeps every pod in a lab namespace off Crucible's own priority class and the system ones: a pod
+// there would push Crucible or k3s off a full node. A quota of zero pods at those priorities refuses it.
+func reservedPriorities(ns, id string) *corev1.ResourceQuota {
+	return &corev1.ResourceQuota{
+		ObjectMeta: metav1.ObjectMeta{Name: reservedQuotaName, Namespace: ns, Labels: map[string]string{labLabel: id}},
+		Spec: corev1.ResourceQuotaSpec{
+			Hard: corev1.ResourceList{corev1.ResourcePods: resource.MustParse("0")},
+			ScopeSelector: &corev1.ScopeSelector{MatchExpressions: []corev1.ScopedResourceSelectorRequirement{{
+				ScopeName: corev1.ResourceQuotaScopePriorityClass, Operator: corev1.ScopeSelectorOpIn,
+				Values: []string{"crucible-platform", "system-cluster-critical", "system-node-critical"},
+			}}},
+		},
+	}
+}
+
+// dnsEgress lets a lab pod reach kube-dns.
+func dnsEgress() networkingv1.NetworkPolicyEgressRule {
+	return networkingv1.NetworkPolicyEgressRule{
+		To: []networkingv1.NetworkPolicyPeer{{
+			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}},
+			PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}},
+		}},
+		Ports: []networkingv1.NetworkPolicyPort{
+			{Protocol: ptr.To(corev1.ProtocolUDP), Port: ptr.To(intstr.FromInt32(53))},
+			{Protocol: ptr.To(corev1.ProtocolTCP), Port: ptr.To(intstr.FromInt32(53))},
+		},
 	}
 }
 

@@ -162,6 +162,7 @@ svg .ahm { fill: var(--muted); }
       <a href="#releases">Releases and GHCR</a>
       <a href="#first">First sign-in</a>
       <a href="#labs">AWS labs</a>
+      <a href="#hosted">Hosted cluster labs</a>
       <a href="#everyday">Everyday</a>
       <a href="#upgrade">Upgrading</a>
       <a href="#teardown">Teardown and recovery</a>
@@ -462,7 +463,10 @@ git_bot_email   = "crucible-bot@example.com"     <span class="c"># an address yo
 schedule_timezone = "Europe/Bucharest"
 <span class="c"># route53_zone_id  = "Z0123456789"</span>
 <span class="c"># instance_type    = "t3a.large"</span>
-<span class="c"># schedule_enabled = false</span></code></pre></div>
+<span class="c"># schedule_enabled = false</span>
+<span class="c"># hosted_cluster_labs = true       # cluster labs on the node; see Hosted cluster labs</span>
+<span class="c"># hosted_cluster_max_labs = 3      # at most this many at once</span>
+<span class="c"># hosted_cluster_max_lab = { memory = "8Gi", cpu = "4" }   # the most one lab may ask for</span></code></pre></div>
     <p>Sign-in needs nothing here: <code>up</code> passes the Cognito issuer, client id and pool id from the persistent stack, and Terraform
       stores the client secret in SSM itself.</p>
     <div class="note"><p><strong>In our account.</strong>Leave out <code>domain</code>, <code>acme_email</code> and <code>subnet_id</code>: <code>up</code> passes the subnet from <code>init --subnet-id</code>
@@ -482,6 +486,9 @@ schedule_timezone = "Europe/Bucharest"
         <tr><th scope="row"><code>git_bot_name</code></th><td><code>Crucible Bot</code></td><td class="req">no</td><td>The author name of those commits.</td></tr>
         <tr><th scope="row"><code>ghcr_pull_token</code></th><td>none</td><td class="req">yes</td><td>A <b>classic</b> GitHub personal access token with <code>read:packages</code> only (letters, digits and <code>_</code>; GHCR does not take fine-grained tokens). The node uses it to pull the private chart and server image from GHCR. It is stored as the SecureString <code>/crucible/ghcr_pull_token</code>. See <a href="#releases">Releases and GHCR</a>.</td></tr>
         <tr><th scope="row"><code>toolbox_image</code></th><td><code>""</code></td><td class="req">no</td><td>The cluster-lab toolbox image trainees' laptops pull, pinned by digest: <code>&lt;registry&gt;/crucible-toolbox@sha256:&lt;64 hex&gt;</code>. Terraform refuses a tag. It reaches the node's Helm values (<code>toolboxImage</code>), so a change needs only <code>up</code>. Empty: the release's pinned toolbox (chart values). Set: an override.</td></tr>
+        <tr><th scope="row"><code>hosted_cluster_labs</code></th><td><code>false</code></td><td class="req">no</td><td>Lets cluster labs run on the node itself, a vCluster per lab, for trainees without a laptop agent. It reaches the node's Helm values (<code>hostedClusterLabs.enabled</code>), so a change needs only <code>up</code>. It needs a toolbox image and a few more hosts through the firewall: see <a href="#hosted">Hosted cluster labs</a>.</td></tr>
+        <tr><th scope="row"><code>hosted_cluster_max_labs</code></th><td><code>3</code></td><td class="req">no</td><td>At most this many hosted cluster labs run at once; the next trainee is told Crucible's cluster is full and may pick their own. A positive whole number. It reaches the node's Helm values (<code>hostedClusterLabs.maxLabs</code>), so a change needs only <code>up</code>. How to size it: <a href="#hosted">Hosted cluster labs</a>.</td></tr>
+        <tr><th scope="row"><code>hosted_cluster_max_lab</code></th><td><code>{ cpu = "4", memory = "8Gi", cpu_limit = "16", memory_limit = "16Gi", pods = "100", storage = "50Gi" }</code></td><td class="req">no</td><td>The most one hosted cluster lab may ask for (an author sizes a lab in <code>lab.yaml</code>). A lab over any value is refused, naming the value; keys left out keep the default. Kubernetes quantities (pods a whole number), and only these keys: <code>plan</code> refuses anything else. It reaches the node's Helm values (<code>hostedClusterLabs.maxLab</code>), so a change needs only <code>up</code>. A value <code>crucible serve</code> can't read stops it with a message naming <code>CRUCIBLE_HOSTED_CLUSTER_MAX_LAB</code>.</td></tr>
         <tr><th scope="row"><code>smtp_addr</code>, <code>smtp_from</code>, <code>smtp_username</code>, <code>smtp_password</code></th><td><code>""</code></td><td class="req">for email</td><td>The SMTP server (<code>host:port</code>), the sender (an address or <code>Name &lt;address&gt;</code>), and the login. The password is stored as the SecureString <code>/crucible/smtp_password</code>, the rest in <code>/crucible/env</code>. Without <code>smtp_addr</code> Crucible sends no email. See <a href="#email">Email</a>.</td></tr>
         <tr><th scope="row"><code>route53_zone_id</code></th><td><code>""</code></td><td class="req">no</td><td>A Route 53 hosted zone that holds <code>domain</code>. When set, Terraform creates the A record (TTL 300) and keeps it on the Elastic IP, even after a rebuild. Empty: you create the record yourself.</td></tr>
         <tr><th scope="row"><code>instance_type</code></th><td><code>t3a.xlarge</code></td><td class="req">no</td><td>The node's size (4 vCPU, 16 GiB). AWS lab workspaces run on it. The example suggests <code>t3a.large</code> as cheaper. It must be x86_64: the image is Ubuntu amd64 and sysbox is amd64-only.</td></tr>
@@ -534,7 +541,7 @@ schedule_timezone = "Europe/Bucharest"
           <li>the node role and instance profile <code>crucible-node</code>: the identity the node uses for S3, SSM and, with labs on, the lab roles (what it may do: <a href="deploy-architecture.html#iam-roles">IAM roles</a>);</li>
           <li>SSM parameters: <code>/crucible/env</code> and <code>/crucible/helm-values</code> (settings), and six SecureStrings
             (see <a href="#secrets">Secrets</a>);</li>
-          <li>the EC2 node <code>crucible</code>: the current Ubuntu 24.04 amd64 image, IMDSv2 only, an encrypted gp3 disk;</li>
+          <li>the EC2 node <code>crucible</code>: the current Ubuntu 24.04 amd64 image, IMDSv2 only with hop limit 1 (only the node's own network gets its role, see <a href="deploy-architecture.html#imds">IMDS</a>), an encrypted gp3 disk;</li>
           <li>an Elastic IP, and the Route 53 A record if you gave a zone;</li>
           <li>with the schedule on, the role <code>crucible-scheduler</code> and the schedules <code>crucible-wake</code> and <code>crucible-sleep</code>.</li>
         </ul></li>
@@ -851,6 +858,60 @@ aws s3 ls s3://crucible-&lt;lab account&gt;-labexports/cur/ --recursive   <span 
       turns them off on purpose: end every AWS lab first. <code>teardown</code> never touches the labs stack.</p></div>
   </section>
 
+  <section id="hosted" aria-labelledby="hosted-h">
+    <div class="head"><span class="eyebrow">deploy/helm/crucible · hostedClusterLabs · optional</span><h2 id="hosted-h">Optional: cluster labs on Crucible's cluster</h2>
+      <p>Cluster labs normally run on the trainee's own cluster through their agent. With hosted cluster labs on, a trainee can run one
+        on the node instead: each lab gets a vCluster in its own <code>lab-&lt;id&gt;</code> namespace, and the browser terminal opens in its
+        toolbox. It costs nothing beyond the node. What runs there and who may do what: <a href="deploy-architecture.html#hosted">hosted
+        cluster labs</a>.</p></div>
+    <ol class="steps">
+      <li><h3>Open the firewall <span class="lane">network team</span></h3>
+        <p>The node pulls each lab's images itself. Ask for these hosts:</p>
+        <ul class="muted">
+          <li><code>ghcr.io</code> and <code>pkg-containers.githubusercontent.com</code>: vCluster and its Kubernetes binaries, and the toolbox (already open for releases).</li>
+          <li><code>registry.k8s.io</code> and <code>mirror.gcr.io</code>: CoreDNS and the vCluster's helper images.</li>
+          <li><code>quay.io</code> and <code>argoproj.github.io</code>: what the labs' own charts use (Argo CD's images and its chart repository). Add any other registry or chart repository a lab names.</li>
+          <li><code>charts.loft.sh</code>: only if you build the toolbox image on the node's network; the release's toolbox carries the vCluster chart.</li>
+        </ul>
+        <p><code>crucible aws status</code> checks only the release hosts, so test the others by hand from the node:
+          <code>curl -sI https://registry.k8s.io/v2/</code> answers, and doesn't time out.</p></li>
+      <li><h3>Turn it on <span class="lane">your computer</span></h3>
+        <div class="cmd"><pre><code><span class="c"># deploy/aws/main/crucible.tfvars</span>
+hosted_cluster_labs = true</code></pre></div>
+        <div class="cmd"><pre><code>crucible aws up</code></pre></div>
+        <p>It needs the toolbox image: the release's, or <code>toolbox_image</code>. A <code>--build</code> deploy without one fails the Helm
+          install with <span class="out">hostedClusterLabs.enabled needs clusterLabs.enabled and toolboxImage</span>.</p></li>
+      <li><h3>Check it <span class="lane k8s">node, over SSM</span></h3>
+        <p>Start a cluster lab in the browser and choose Crucible's cluster. Then:</p>
+        <div class="cmd"><pre><code>sudo k3s kubectl -n lab-&lt;id&gt; get pods</code></pre></div>
+        <p>You see <code>vcluster-installer</code> <code>Completed</code>, the vCluster's <code>vc-…</code> pod and <code>lab</code> <code>Running</code>, and the
+          pods of the lab's charts, synced out of the vCluster. The terminal opens in the toolbox. Ending the lab deletes the namespace.</p></li>
+    </ol>
+    <div class="note"><p><strong>Room on the node.</strong>A lab asks for 0.75 CPU and 2 GiB unless its author sizes it. Size
+      <code>hosted_cluster_max_labs</code> to the node's CPU at 0.75 a lab: the default <code>t3a.xlarge</code> has 4 vCPU, and after
+      k3s (0.5) and Crucible (0.75) that is 3 labs, the default. A bigger <code>instance_type</code> takes more: raise the cap with it,
+      then <code>crucible aws up</code>. Past the cap a trainee sees <span class="out">Crucible's cluster is full right now (3 labs running). Try
+      again later, or pick a cluster of your own.</span> Under the cap, a lab that doesn't fit what is free (bigger labs, or
+      AWS lab workspaces on the same node) is refused at start with <span class="out">Crucible's cluster doesn't have room for this lab
+      right now</span>. Crucible itself never waits for room: its pods run at a higher priority (<a href="deploy-architecture.html#hosted">why</a>).</p>
+      <p>Check it: <code>sudo k3s kubectl get priorityclass crucible-platform</code> shows value <code>1000000</code>, and
+        <code>sudo k3s kubectl -n crucible get pods -o custom-columns=NAME:.metadata.name,PRIORITY:.spec.priority</code> shows
+        <code>1000000</code> for <code>crucible-…</code> and <code>postgres-0</code>.</p></div>
+    <div class="note"><p><strong>Bigger labs.</strong>An author may give a lab more room. A lab that asks for more than the default
+      in any value (CPU, memory, their limits, storage or pods) waits for an approver, like a paid request; one above <code>hosted_cluster_max_lab</code> is refused with
+      <span class="out">This lab asks for 12Gi of memory; Crucible's cluster allows at most 8Gi per lab. Tell the training's editors.</span>
+      At each start, and again when an approved lab starts, Crucible reads the node: what is allocatable, less what the
+      <code>lab-*</code> quotas, its own pods and the system reserve (<code>hostedClusterLabs.systemReserve</code>, 500m and 1 GiB for
+      k3s) hold. A lab that doesn't fit what is left is refused with <span class="out">Crucible's cluster doesn't have room for this lab
+      right now: it needs 3 CPU and 6Gi of memory, and 1.2 CPU and 2.5Gi are free. Try again later, or pick a cluster of your own.</span>
+      Approvers see the same numbers on the request. If Crucible can't read the node (its rights below are missing, or the
+      API is down), a hosted start is refused with <span class="out">Crucible's cluster can't be checked right now. Try again later,
+      or pick a cluster of your own.</span> and the cause is in the API's log.</p>
+      <p>Check it: <code>sudo k3s kubectl auth can-i list nodes --as=system:serviceaccount:crucible:crucible</code> and the same for
+        <code>list resourcequotas -A</code> and <code>list pods -n crucible</code> answer <code>yes</code>; <code>list pods -A</code> answers
+        <code>no</code>.</p></div>
+  </section>
+
   <!-- ───────────── 9. everyday ───────────── -->
   <section id="everyday" aria-labelledby="everyday-h">
     <div class="head"><span class="eyebrow">Day to day</span><h2 id="everyday-h">Everyday operations</h2></div>
@@ -875,6 +936,7 @@ aws s3 ls s3://crucible-&lt;lab account&gt;-labexports/cur/ --recursive   <span 
       <li><h3>The forge banks for the night</h3><p>Starts, approvals and wakes are refused (<i>The forge is banking for the night: labs start again in the morning.</i>). Labs being provisioned or destroyed get up to 10 minutes to settle.</p></li>
       <li><h3>Each lab sleeps</h3><p>The workspace pod goes; its files stay on the lab's 20 GiB workspace volume. The machines are hibernated if they were launched with hibernation enabled, otherwise stopped (a machine that will not stop in 5 minutes is force-stopped). A stopped machine restarts from its disk and loses what was in memory. Asleep, the lab pays for its disks: an instance's compute and public IPv4 stop.</p></li>
       <li><h3>Wake it</h3><p>The trainee opens the lab and presses <b>Wake it</b>. Crucible starts the machines (up to 10 minutes) and re-creates the workspace pod on the same volume. A wake that takes over 20 minutes goes back to asleep. A lab's time limit keeps running while it sleeps; wake is refused after the deadline.</p></li>
+      <li><h3>Hosted cluster labs end</h3><p>A lab on Crucible's cluster can't sleep: its virtual cluster lives on the node that stops. Once every AWS lab sleeps, the server ends each hosted lab (end reason <code>bedtime</code>; the trainee reads <i>Crucible's cluster stops for the night, which ends the labs on it. Start it again in the morning.</i>), and the bedtime is done only when their namespaces are gone. None can start until the morning.</p></li>
       <li><h3>The server's start ends the bedtime</h3><p>On start the server runs <code>Morning()</code>, which ends a bedtime and a teardown's kill switch (never an admin's own). A pod restart in the middle of a bedtime therefore reopens the platform; the next night's bedtime catches the labs that had not slept.</p></li>
     </ol>
     <p>See it with <code>crucible aws status</code> (the bedtime and the AWS labs by state). End a bedtime without a restart: <code>crucible labs bedtime --cancel</code> (on the node, through <code>kubectl -n crucible exec deploy/crucible -c api -- crucible labs …</code>). The runbook lists the by-hand checks on a real account.</p>
@@ -911,13 +973,21 @@ aws s3 ls s3://crucible-&lt;lab account&gt;-labexports/cur/ --recursive   <span 
       <li><h3>Ship it <span class="lane aws">main account</span></h3>
         <div class="cmd"><pre><code>crucible aws up        <span class="c"># if you re-ran labs-init or changed crucible.tfvars; it ends by deploying</span>
 crucible aws deploy --version vX.Y.Z    <span class="c"># otherwise</span></code></pre></div>
-        <p>Run <code>up</code> where the labs state is. The deploy output must not show <code>WARNING: no /crucible/secret_key</code>.</p></li>
+        <p>Run <code>up</code> where the labs state is. The deploy output must not show <code>WARNING: no /crucible/secret_key</code>.</p>
+        <p><b>A node built with hop limit 2</b> gets hop limit 1 from <code>up</code>, in place: the plan shows <code>aws_instance.node</code>
+          updated in-place with <code>http_put_response_hop_limit</code> going from 2 to 1. If it says the node must be replaced, stop.
+          Ship the new release in the same run, <code>crucible aws up --version vX.Y.Z</code>: an older release runs the API and the backup
+          on the pod network, where they lose the node role once their cached credentials expire.</p></li>
       <li><h3>Restart the API, if the release was already running</h3>
         <p>A deploy of the release already running doesn't restart the API, so it won't see the new key. On the node:</p>
         <div class="cmd"><pre><code>sudo k3s kubectl -n crucible rollout restart deploy/crucible</code></pre></div>
         <p>A new release rolls the pod anyway. The restart is then harmless, apart from a few seconds offline.</p></li>
       <li><h3>Check</h3><p><code>crucible aws status</code> shows <code>healthz: ok</code>. <b>Administrator → Repositories</b> no longer says it can't keep a
-        credential.</p></li>
+        credential. <code>crucible aws snapshot</code> succeeds and an AWS lab starts, so the API and the backup still get the node role.
+        On the node, a pod gets no metadata token:</p>
+        <div class="cmd"><pre><code>sudo k3s kubectl -n default run imds --rm -i --restart=Never --image=curlimages/curl -- \
+  curl -sm3 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'</code></pre></div>
+        <p>It must print no token. The runbook has the other checks (<code>docs/runbooks/aws.md</code>, "The node's metadata hop limit").</p></li>
     </ol>
     <div class="note warn"><p><strong>Old nodes need a rebuild.</strong>Terraform never applies first-boot script changes to a running node. A node built
       before sysbox (M4) has none, and one built before M6 has an older <code>deploy.sh</code>. Rebuild either with

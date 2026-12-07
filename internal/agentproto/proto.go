@@ -66,6 +66,7 @@ func (c *Capped) Bytes() []byte {
 type KubeContext struct {
 	Name   string `json:"name"`
 	Server string `json:"server"`
+	Hosted bool   `json:"hosted,omitempty"` // Crucible's cluster, offered by the server, not the agent
 }
 
 // Chart is one Helm chart a cluster lab installs, in order.

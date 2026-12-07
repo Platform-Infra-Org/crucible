@@ -15,6 +15,7 @@ spec:
   template:
     metadata: { labels: { app: postgres } }
     spec:
+      priorityClassName: crucible-platform
       containers:
         - name: postgres
           image: {{ .Values.postgres.image }}

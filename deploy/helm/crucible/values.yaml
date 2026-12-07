@@ -33,6 +33,19 @@ clusterLabs:
   enabled: true            # Crucible's own cluster (CRUCIBLE_LAB_CLUSTER): aws lab workspaces. Cluster labs run on trainees' clusters; nodes need the sysbox-runc RuntimeClass (docs/runbooks/aws.md)
   unsafePrivileged: false  # dev clusters without sysbox only (kind): privileged lab pods. Never in production
   iUnderstandPrivilegedLabsAreUnsafe: false  # must also be true to render unsafePrivileged
+hostedClusterLabs:
+  enabled: false           # cluster labs on Crucible's own cluster, a vCluster per lab in lab-<id>; needs clusterLabs.enabled and toolboxImage (docs/runbooks/aws.md)
+  maxLabs: 3               # at most this many hosted labs at once; 750m CPU and 2Gi of requests each by default (docs/aws-deploy.html)
+  maxLab:                  # the most one hosted lab may ask for (lab.yaml cluster.resources); a lab over any value is refused
+    cpu: "4"               # reserved CPU (a lab above the default size in any value waits for an approver)
+    memory: 8Gi
+    cpu_limit: "16"
+    memory_limit: 16Gi
+    pods: "100"
+    storage: 50Gi
+  systemReserve:           # kept out of the room for labs: k3s's own pods
+    cpu: 500m
+    memory: 1Gi
 awsLabs:
   enabled: false            # runtime: aws labs; needs clusterLabs.enabled and the deploy/aws/labs stack (docs/runbooks/aws.md)
   dryRun: false             # CRUCIBLE_AWS_LABS=dryrun: no AWS, a fake lab account, role ARNs not needed. Development only

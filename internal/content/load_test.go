@@ -331,7 +331,20 @@ func TestClusterLabRules(t *testing.T) {
 			"modules/m1/lab/charts/my shop/Chart.yaml": "apiVersion: v2\nname: shop\nversion: 0.1.0\n"}, "letters, digits"},
 		"values with a quote": {map[string]string{"modules/m1/lab/lab.yaml": labWith("cluster:\n  charts:\n    - {name: shop, path: charts/shop, values: \"v'.yaml\"}\n", ""),
 			"modules/m1/lab/v'.yaml": "x: 1\n"}, "letters, digits"},
-		"sub-second timeout": {map[string]string{"modules/m1/lab/lab.yaml": labWith("cluster:\n  charts:\n    - {name: shop, path: charts/shop, timeout: 500ms}\n", "")}, "at least 1s"},
+		"sub-second timeout":         {map[string]string{"modules/m1/lab/lab.yaml": labWith("cluster:\n  charts:\n    - {name: shop, path: charts/shop, timeout: 500ms}\n", "")}, "at least 1s"},
+		"bad quantity":               {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory: lots}\n", "")}, "cluster.resources.memory"},
+		"zero cpu":                   {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {cpu: 0}\n", "")}, "cluster.resources.cpu"},
+		"negative storage":           {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {storage: -1Gi}\n", "")}, "cluster.resources.storage"},
+		"cpu over limit":             {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {cpu: 4, cpu_limit: 2}\n", "")}, "cpu (4) is more than cpu_limit"},
+		"memory over limit":          {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory: 8Gi, memory_limit: 4Gi}\n", "")}, "memory (8Gi) is more than memory_limit"},
+		"memory over default limit":  {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory: 10Gi}\n", "")}, "memory (10Gi) is more than memory_limit"},
+		"cpu over default limit":     {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {cpu: \"10\"}\n", "")}, "cpu (10) is more than cpu_limit"},
+		"limit under default memory": {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory_limit: 1Gi}\n", "")}, "memory (2Gi) is more than memory_limit"},
+		"pods under the floor":       {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 4}\n", "")}, "cluster.resources.pods: 4 is less than 5"},
+		"cpu under the floor":        {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {cpu: 200m}\n", "")}, "cluster.resources.cpu: 200m is less than 250m"},
+		"memory under the floor":     {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {memory: 512Mi}\n", "")}, "cluster.resources.memory: 512Mi is less than 768Mi"},
+		"pods zero":                  {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 0}\n", "")}, "cluster.resources.pods"},
+		"pods 201":                   {map[string]string{"modules/m1/lab/lab.yaml": labWith(one+"  resources: {pods: 201}\n", "")}, "cluster.resources.pods"},
 		"timeouts over 12m": {map[string]string{"modules/m1/lab/lab.yaml": labWith("cluster:\n  charts:\n    - {name: a, path: charts/shop}\n    - {name: b, path: charts/shop}\n    - {name: c, path: charts/shop}\n", "")},
 			"add up to 15m0s"},
 	} {
@@ -350,6 +363,18 @@ func TestClusterLabRules(t *testing.T) {
 	})
 	if _, probs := Load(ok); len(probs) > 0 {
 		t.Fatalf("declared cluster-wide, pinned deps: %v", probs)
+	}
+}
+
+func TestClusterLabResourcesAccepted(t *testing.T) {
+	lab := "id: l1\nruntime: cluster\ncluster:\n  charts:\n    - {name: shop, path: charts/shop}\n  resources: {cpu: 2, memory: 6Gi, cpu_limit: 8, memory_limit: 12Gi, storage: 20Gi, pods: 60}\n" +
+		"terminals: [{name: shell}]\ntasks:\n  - id: t1\n    instructions: tasks/t1.md\n    check: {script: checks/t1.sh}\n"
+	if _, probs := Load(clusterTree(t, map[string]string{"modules/m1/lab/lab.yaml": lab})); len(probs) > 0 {
+		t.Fatalf("a valid size: %v", probs)
+	}
+	floor := strings.Replace(lab, "{cpu: 2, memory: 6Gi, cpu_limit: 8, memory_limit: 12Gi, storage: 20Gi, pods: 60}", "{cpu: 250m, memory: 768Mi, pods: 5}", 1)
+	if _, probs := Load(clusterTree(t, map[string]string{"modules/m1/lab/lab.yaml": floor})); len(probs) > 0 {
+		t.Fatalf("the smallest size: %v", probs)
 	}
 }
 

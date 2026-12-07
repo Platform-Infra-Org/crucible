@@ -9,9 +9,10 @@ import { tierLabel } from './Approvals'
 import { clockOffset } from '../lib/timer'
 import { askNotifications, notificationsUndecided, toast } from '../lib/alerts'
 import { advanceFocus } from '../lib/advanceFocus'
+import { ResourcesPanel } from '../components/ResourcesPanel'
 import { ClusterPick } from '../components/ClusterPick'
 import { ReleaseHealth } from '../components/ReleaseHealth'
-import { clusterReady, keepAsking, keepPick, rememberContext, rememberedContext } from '../lib/cluster'
+import { HOSTED_CONTEXT, clusterReady, hostedGate, keepAsking, keepPick, rememberContext, rememberedContext, showSize } from '../lib/cluster'
 import { Embers } from '../components/Embers'
 import { FeedbackBox } from '../components/Feedback'
 import { ErrorBox } from '../components/ErrorBox'
@@ -35,9 +36,19 @@ const endMessages: Record<string, string> = {
   workspace_full: 'Your workspace grew past 20 GiB, so the lab was put out.',
 }
 
-function endMessage(lab: LabView): string {
+export function endMessage(lab: LabView): string {
   if (lab.end_reason === 'idle') return `Your lab was closed after ${Math.round(lab.idle_timeout_s / 60)} minutes of inactivity.`
+  if (lab.end_reason === 'bedtime' && lab.cluster_context === HOSTED_CONTEXT) {
+    return "Crucible's cluster stops for the night, which ends the labs on it. Start it again in the morning."
+  }
   return endMessages[lab.end_reason ?? ''] ?? 'This lab has ended.'
+}
+
+// quenching: what a cluster lab being removed says, by where it ran.
+export function quenching(lab: LabView): string {
+  return lab.cluster_context === HOSTED_CONTEXT
+    ? "Quenching: removing the lab from Crucible's cluster…"
+    : 'Quenching: removing the lab from your cluster…'
 }
 
 // An aws lab's estimate, resource by resource: what the plan creates and what each costs an hour at AWS list prices.
@@ -111,13 +122,14 @@ export function LabPage() {
   if (!info) return <Loader label="Opening the workshop…" />
   if (lab?.state === 'provisioning') return <Loader label="Heating the crucible: provisioning your lab…" lines={lab.log} />
   if (lab?.state === 'destroying' && lab.runtime === 'aws') return <Loader label="Quenching: terraform is tearing down your cloud resources…" />
-  if (lab?.state === 'destroying' && lab.runtime === 'cluster') return <Loader label="Quenching: removing the lab from your cluster…" />
+  if (lab?.state === 'destroying' && lab.runtime === 'cluster') return <Loader label={quenching(lab)} />
   if (lab?.state === 'waking') return <WakingLab lab={lab} setLab={setLab} />
   if (lab?.state === 'asleep') return <AsleepLab lab={lab} setLab={setLab} title={info.title} back={back} />
   if (lab && (lab.state === 'ready' || lab.state === 'destroying')) return <LabWorkspace lab={lab} setLab={setLab} title={info.title} back={back} />
 
   const cluster = info.runtime === 'cluster'
-  const canStart = !cluster || clusterReady(info.contexts ?? [], kubeContext, !!info.cluster_wide, consent)
+  const gate = cluster ? hostedGate(info.contexts ?? [], kubeContext, info.capacity) : ''
+  const canStart = !cluster || (clusterReady(info.contexts ?? [], kubeContext, !!info.cluster_wide, consent) && gate !== 'too-big')
   const start = async () => {
     setStarting(true)
     setStartErr(undefined)
@@ -188,9 +200,10 @@ export function LabPage() {
       {info.blocked && <p className="warn">{info.blocked}</p>}
       {startErr && <p className="error" role="alert">{startErr}</p>}
       {!pending && cluster && <ClusterPick contexts={info.contexts ?? []} value={kubeContext} onChange={setKubeContext} clusterWide={!!info.cluster_wide} consent={consent} onConsent={setConsent} />}
+      {!pending && info.capacity && showSize(info.contexts ?? [], kubeContext) && <ResourcesPanel capacity={info.capacity} lobby />}
       {!pending && (
         <button className="primary big" disabled={!info.runtime_ready || !!info.blocked || starting || !canStart} onClick={start}>
-          {info.needs_approval ? `Request approval (${usd(info.estimate_usd)})` : cooled ? 'Ignite again' : 'Ignite the forge'}
+          {info.needs_approval ? `Request approval (${usd(info.estimate_usd)})` : gate === 'approval' ? 'Request approval' : cooled ? 'Ignite again' : 'Ignite the forge'}
         </button>
       )}
       {info.estimate_breakdown && <EstimateLines b={info.estimate_breakdown} />}

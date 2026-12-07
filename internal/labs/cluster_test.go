@@ -61,10 +61,10 @@ func podReady(p *corev1.Pod) {
 }
 
 type execCall struct {
-	ns, pod string
-	cmd     []string
-	stdin   []byte
-	tty     bool
+	ns, pod, container string
+	cmd                []string
+	stdin              []byte
+	tty                bool
 }
 
 type fakeExec struct {
@@ -73,13 +73,13 @@ type fakeExec struct {
 	fn    func(ctx context.Context, cmd []string, o remotecommand.StreamOptions) error
 }
 
-func (f *fakeExec) exec(ctx context.Context, ns, pod string, cmd []string, o remotecommand.StreamOptions) error {
+func (f *fakeExec) exec(ctx context.Context, ns, pod, container string, cmd []string, o remotecommand.StreamOptions) error {
 	var in []byte
 	if o.Stdin != nil && !o.Tty {
 		in, _ = io.ReadAll(o.Stdin)
 	}
 	f.mu.Lock()
-	f.calls = append(f.calls, execCall{ns, pod, cmd, in, o.Tty})
+	f.calls = append(f.calls, execCall{ns, pod, container, cmd, in, o.Tty})
 	fn := f.fn
 	f.mu.Unlock()
 	if fn != nil {
@@ -114,14 +114,14 @@ func TestProvisionCreatesIsolatedLab(t *testing.T) {
 			order = append(order, a.GetResource().Resource)
 		}
 	}
-	if !slices.Equal(order, []string{"namespaces", "resourcequotas", "limitranges", "networkpolicies", "pods"}) {
+	if !slices.Equal(order, []string{"namespaces", "resourcequotas", "resourcequotas", "limitranges", "networkpolicies", "pods"}) {
 		t.Fatalf("the policy and quota must exist before the pod: %v", order)
 	}
 	if len(fe.calls) != 2 {
 		t.Fatalf("exec calls: %+v", fe.calls)
 	}
 	untar, up := fe.calls[0], fe.calls[1]
-	if untar.ns != ns || untar.pod != "lab" || !slices.Equal(untar.cmd, []string{"tar", "xzf", "-", "-C", "/lab"}) || string(untar.stdin) != "tarball" {
+	if untar.ns != ns || untar.pod != "lab" || untar.container != labContainer || !slices.Equal(untar.cmd, []string{"tar", "xzf", "-", "-C", "/lab"}) || string(untar.stdin) != "tarball" {
 		t.Fatalf("untar: %+v", untar)
 	}
 	if !slices.Equal(up.cmd, []string{"docker", "compose", "up", "-d", "--wait", "--quiet-pull"}) {
@@ -484,6 +484,32 @@ func (d *deadlineRunner) Destroy(ctx context.Context, in *Instance) error {
 	d.left[in.ID] = time.Until(dl)
 	d.mu.Unlock()
 	return d.fakeRunner.Destroy(ctx, in)
+}
+
+// The laptop never has a lab on Crucible's cluster: an agent reconnecting with nothing must not end it.
+func TestReconcileAgentLeavesHostedLabs(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	now := f.clk.Now()
+	mk := func(kubeContext, module string) *Instance {
+		in := &Instance{ID: newLabID(), UserID: f.u.ID, Team: "forge", Training: "forge-101", Module: module, SHA: "abc",
+			Runtime: "cluster", State: Ready, CreatedAt: now, LastActivityAt: now, TTL: time.Hour, IdleTimeout: 30 * time.Minute, Tier: "auto",
+			ClusterContext: kubeContext}
+		if err := f.s.insert(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+		return in
+	}
+	hosted, mine := mk(HostedContext, "03-cluster-heat"), mk("kind-dev", "02-first-lab")
+	f.s.Runners["cluster"] = &deadlineRunner{fakeRunner: &fakeRunner{}, left: map[string]time.Duration{}}
+	f.s.ReconcileAgent(ctx, f.u.ID, nil)
+	f.waitState(t, f.u, mine.ID, Destroyed)
+	if got, _ := f.s.Get(ctx, f.u, mine.ID); got.EndReason != "agent_restarted" {
+		t.Fatalf("own-cluster lab: %+v", got)
+	}
+	if got, _ := f.s.Get(ctx, f.u, hosted.ID); got.State != Ready {
+		t.Fatalf("hosted lab: %s", got.State)
+	}
 }
 
 // An agent reconnecting with a cluster lab that ended while it was offline removes it through the cluster runner, with

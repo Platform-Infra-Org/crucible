@@ -61,10 +61,12 @@ variable "disk_gb" {
   type    = number
   default = 100
 }
+# renovate: datasource=github-releases depName=k3s-io/k3s
 variable "k3s_version" {
   type    = string
   default = "v1.34.1+k3s1"
 }
+# renovate: datasource=github-releases depName=nestybox/sysbox
 variable "sysbox_version" {
   type        = string
   default     = "0.7.1"
@@ -223,6 +225,37 @@ variable "toolbox_image" {
   validation {
     condition     = var.toolbox_image == "" || can(regex("^[A-Za-z0-9][A-Za-z0-9._/:-]*@sha256:[0-9a-f]{64}$", var.toolbox_image))
     error_message = "toolbox_image must be empty or an image pinned by digest, e.g. ghcr.io/you/crucible-toolbox@sha256:<64 hex>: laptops pull it, so never a tag."
+  }
+}
+
+variable "hosted_cluster_labs" {
+  type        = bool
+  default     = false
+  description = "Cluster labs on Crucible's own cluster: a vCluster per lab on the node, for trainees without a laptop agent. Needs the toolbox image (the release's, or toolbox_image) and the node's firewall to allow the hosts in docs/runbooks/aws.md."
+}
+
+variable "hosted_cluster_max_labs" {
+  type        = number
+  default     = 3
+  description = "At most this many hosted cluster labs run at once; a start past it is refused. Each lab requests 750m CPU and 2 GiB by default, so the default t3a.xlarge (4 vCPU) fits 3 beside Crucible."
+  validation {
+    condition     = var.hosted_cluster_max_labs >= 1 && floor(var.hosted_cluster_max_labs) == var.hosted_cluster_max_labs
+    error_message = "hosted_cluster_max_labs must be a positive whole number."
+  }
+}
+
+variable "hosted_cluster_max_lab" {
+  type        = map(string)
+  default     = { cpu = "4", memory = "8Gi", cpu_limit = "16", memory_limit = "16Gi", pods = "100", storage = "50Gi" }
+  description = "The most one hosted cluster lab may ask for (lab.yaml cluster.resources); a lab over any value is refused. Keys: cpu, memory, cpu_limit, memory_limit, pods, storage; any left out keep the chart's default."
+  validation {
+    condition     = alltrue([for k in keys(var.hosted_cluster_max_lab) : contains(["cpu", "memory", "cpu_limit", "memory_limit", "pods", "storage"], k)])
+    error_message = "hosted_cluster_max_lab keys are cpu, memory, cpu_limit, memory_limit, pods and storage."
+  }
+  validation {
+    condition = alltrue([for k, v in var.hosted_cluster_max_lab : k == "pods" ? can(regex("^[1-9][0-9]*$", v)) : (
+    can(regex("^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$", v)) && can(regex("[1-9]", v)))])
+    error_message = "hosted_cluster_max_lab values are positive Kubernetes quantities, such as \"4\", \"1500m\" or \"8Gi\"; pods a positive whole number."
   }
 }
 

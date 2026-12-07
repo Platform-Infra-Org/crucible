@@ -1,0 +1,4 @@
+title: GitOps with Argo CD
+items:
+  - reading: reading/what-argo-does.md
+  - lab: lab

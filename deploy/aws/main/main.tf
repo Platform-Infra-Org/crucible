@@ -151,7 +151,8 @@ resource "aws_ssm_parameter" "helm_values" {
       instanceProfile = var.lab_instance_profile
       subnetCidrs     = var.lab_subnet_cidrs
     }, var.workspace_image == "" ? {} : { workspaceImage = var.workspace_image })
-    labs = { sleepSchedule = var.schedule_enabled ? var.labs_sleep_cron : "" }
+    labs              = { sleepSchedule = var.schedule_enabled ? var.labs_sleep_cron : "" }
+    hostedClusterLabs = { enabled = var.hosted_cluster_labs, maxLabs = var.hosted_cluster_max_labs, maxLab = var.hosted_cluster_max_lab }
   }, var.toolbox_image == "" ? {} : { toolboxImage = var.toolbox_image }))
 }
 
@@ -246,7 +247,7 @@ resource "aws_instance" "node" {
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
-    http_put_response_hop_limit = 2 # backup/restore pods use the instance role
+    http_put_response_hop_limit = 1 # no pod on the pod network gets a token; the API and backup/restore pods use hostNetwork
   }
 
   root_block_device {

@@ -89,7 +89,7 @@ func TestReadyCheckRunsCrucibleReady(t *testing.T) {
 	if b, _ := scriptBody(&content.Lab{}, &content.Script{Ready: []string{"all"}}); string(b) != "exec crucible ready all\n" {
 		t.Fatalf("all: %q", b)
 	}
-	if !selfReported("cluster") || !selfReported("local") || selfReported("aws") {
+	if !selfReported("cluster", "kind-dev") || !selfReported("local", "") || selfReported("aws", "") {
 		t.Fatal("cluster and laptop labs are self-reported")
 	}
 }

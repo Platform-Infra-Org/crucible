@@ -28,3 +28,19 @@ test('over the account limit, the card says by how much and that only an admin c
   h = renderToStaticMarkup(<MemoryRouter><ApprovalsPage /></MemoryRouter>)
   expect(h).toContain('would pass a budget cap: approving is an audited admin override')
 })
+
+test('the size panel shows only when the request carries capacity', () => {
+  delete (a as { capacity?: unknown }).capacity
+  expect(renderToStaticMarkup(<MemoryRouter><ApprovalsPage /></MemoryRouter>)).not.toContain('Most per lab')
+  const r = { cpu: '1500m', memory: '3Gi', cpu_limit: '2', memory_limit: '4Gi', storage: '10Gi', pods: '8' }
+  Object.assign(a, { capacity: { requested: r, ceiling: r, fits: true, above_default: false, over_ceiling: false } })
+  expect(renderToStaticMarkup(<MemoryRouter><ApprovalsPage /></MemoryRouter>)).toContain('Most per lab')
+})
+
+test('a request for Crucible\'s cluster reads as free there, not as $0.00 of AWS', () => {
+  const r = { cpu: '3', memory: '6Gi', cpu_limit: '8', memory_limit: '12Gi', storage: '20Gi', pods: '60' }
+  Object.assign(a, { runtime: 'cluster', hourly_usd: 0, estimate_usd: 0, ttl_s: 7200, capacity: { requested: r, ceiling: r, fits: true, above_default: true, over_ceiling: false } })
+  const h = renderToStaticMarkup(<MemoryRouter><ApprovalsPage /></MemoryRouter>)
+  expect(h).toContain("Free: runs on Crucible&#x27;s cluster for 2h")
+  expect(h).not.toContain('$0.00/h')
+})

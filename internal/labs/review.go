@@ -86,7 +86,7 @@ func (s *Service) applyLab(ctx context.Context, inst *Instance, lab *content.Lab
 
 // labReview returns the latest whole-lab submission of this trainee's module (nil for labs that are not local).
 func (s *Service) labReview(ctx context.Context, inst *Instance) (*scoring.Submission, error) {
-	if s.Scoring == nil || !selfReported(inst.Runtime) {
+	if s.Scoring == nil || !selfReported(inst.Runtime, inst.ClusterContext) {
 		return nil, nil
 	}
 	latest, err := s.Scoring.Latest(ctx, inst.UserID, inst.Team, inst.Training, inst.Module, scoring.KindLab)
@@ -97,7 +97,7 @@ func (s *Service) labReview(ctx context.Context, inst *Instance) (*scoring.Submi
 // reviewed (spec §8.2). wait reports that the lab item must stay pending_review; points is the scorer's decision once
 // one exists.
 func (s *Service) selfReportReview(ctx context.Context, inst *Instance, lab *content.Lab, maxScore float64, done map[string]taskRow) (wait bool, points *float64, err error) {
-	if maxScore == 0 || s.Scoring == nil || !selfReported(inst.Runtime) {
+	if maxScore == 0 || s.Scoring == nil || !selfReported(inst.Runtime, inst.ClusterContext) {
 		return false, nil, nil
 	}
 	// An existing decision or waiting submission counts whatever the flag says now; the flag only gates filing a new one.
@@ -283,7 +283,7 @@ func (s *Service) Evidence(ctx context.Context, labID string) (*scoring.LabEvide
 		return nil, err
 	}
 	statuses := taskStatuses(lab, done, setups, reviews)
-	ev := &scoring.LabEvidence{Runtime: inst.Runtime, SelfReported: selfReported(inst.Runtime), Tasks: []scoring.TaskEvidence{},
+	ev := &scoring.LabEvidence{Runtime: inst.Runtime, SelfReported: selfReported(inst.Runtime, inst.ClusterContext), Tasks: []scoring.TaskEvidence{},
 		Transcripts: []scoring.Transcript{}}
 	idx := map[string]int{}
 	for _, t := range lab.Tasks {

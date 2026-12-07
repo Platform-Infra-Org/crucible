@@ -127,7 +127,8 @@ func tfPod(id, name, image, script string) *corev1.Pod {
 
 // imdsGuard holds a runner pod back until IMDS is unreachable from it. A NetworkPolicy engine enforces a new pod's
 // policy only once it has seen the pod's IP: make cluster-check measured a fresh pod on kind reaching 169.254.169.254
-// in its first second, and the node's IMDS (hop limit 2) hands out the node role, which can assume lab roles. It fails
+// in its first second, and the node's IMDS hands out the node role, which can assume lab roles. On AWS the node's hop
+// limit of 1 already leaves a pod unanswered; the guard keeps that true on any cluster, kind included. It fails
 // closed after about a minute. ponytail: one probe of IMDS on port 80; the policy blocks the whole range anyway.
 const imdsGuard = "n=0; while echo | nc -w 2 169.254.169.254 80 >/dev/null 2>&1; do n=$((n+1)); " +
 	"[ $n -lt 30 ] || { echo 'IMDS is reachable: the lab NetworkPolicy is not in force'; exit 1; }; sleep 1; done\n"

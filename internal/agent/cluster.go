@@ -12,8 +12,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +19,7 @@ import (
 	"github.com/creack/pty"
 
 	ap "crucible/internal/agentproto"
+	"crucible/internal/clusterlab"
 )
 
 // clusterSuffix names a cluster lab's spec file, Dir/<id>.cluster (JSON), a sibling of the lab's folder: a bundle
@@ -28,11 +27,6 @@ import (
 const clusterSuffix = ".cluster"
 
 func markerPath(dir, id string) string { return filepath.Join(dir, id+clusterSuffix) }
-
-var safePath = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
-
-var chartName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,51}[a-z0-9])?$`)
-var kindLine = regexp.MustCompile(`(?m)^kind:\s*["']?([A-Za-z]+)`)
 
 // Cluster runs cluster labs: a lab's Helm charts on a context of the trainee's kubeconfig, through a per-lab proxy
 // and a toolbox container named crucible-lab-<id>. Lab folders live under Dir/<id>, beside compose labs.
@@ -60,29 +54,6 @@ func (c *Cluster) proxy(id string) *Proxy {
 }
 
 func container(id string) string { return "crucible-lab-" + id }
-func namespace(id string) string { return "lab-" + id }
-
-func releases(s ap.ClusterSpec) string {
-	names := make([]string, len(s.Charts))
-	for i, ch := range s.Charts {
-		names[i] = ch.Name
-	}
-	return strings.Join(names, " ")
-}
-
-func checkSpec(s ap.ClusterSpec) error {
-	if s.Context == "" || s.Toolbox == "" || strings.HasPrefix(s.Toolbox, "-") || len(s.Charts) == 0 {
-		return errors.New("invalid cluster lab: context, toolbox and charts are required")
-	}
-	for _, ch := range s.Charts {
-		if !chartName.MatchString(ch.Name) || !safePath.MatchString(ch.Path) || !filepath.IsLocal(filepath.FromSlash(ch.Path)) ||
-			(ch.Values != "" && (!safePath.MatchString(ch.Values) || !filepath.IsLocal(filepath.FromSlash(ch.Values)) ||
-				slices.Contains([]string{"kubeconfig", ".crucible-cluster"}, filepath.Clean(ch.Values)))) || ch.TimeoutS <= 0 {
-			return fmt.Errorf("invalid chart %q", ch.Name)
-		}
-	}
-	return nil
-}
 
 // openProxy starts the lab's proxy and writes the toolbox's kubeconfig: the proxy's address and certificate, its token,
 // the lab's namespace as the default. Mode 0600: the toolbox runs as this user.
@@ -102,7 +73,7 @@ clusters: [{name: lab, cluster: {server: "https://host.docker.internal:%s", cert
 users: [{name: lab, user: {token: %q}}]
 contexts: [{name: %q, context: {cluster: lab, user: lab, namespace: %s}}]
 current-context: %q
-`, port, base64.StdEncoding.EncodeToString(p.CA), p.Token, s.Context, namespace(id), s.Context)
+`, port, base64.StdEncoding.EncodeToString(p.CA), p.Token, s.Context, clusterlab.Namespace(id), s.Context)
 	path := filepath.Join(c.Dir, id, "kubeconfig")
 	_ = os.RemoveAll(path) // a lab's own root-level kubeconfig would keep its mode through WriteFile
 	if err := os.WriteFile(path, []byte(kc), 0o600); err != nil {
@@ -125,8 +96,8 @@ func (c *Cluster) startToolbox(ctx context.Context, id string, s ap.ClusterSpec)
 	_, _ = c.run(ctx, "rm", "-f", container(id))
 	args := []string{"run", "-d", "--name", container(id), "--label", "crucible.lab=" + id,
 		"--add-host", "host.docker.internal:host-gateway", "-v", filepath.Join(c.Dir, id) + ":/lab:ro",
-		"-e", "KUBECONFIG=/lab/kubeconfig", "-e", "LAB_NAMESPACE=" + namespace(id), "-e", "LAB_ID=" + id,
-		"-e", "LAB_RELEASES=" + releases(s), "-e", "CRUCIBLE_CONTEXT=" + s.Context, "-e", "HOME=/tmp"}
+		"-e", "KUBECONFIG=/lab/kubeconfig", "-e", "LAB_NAMESPACE=" + clusterlab.Namespace(id), "-e", "LAB_ID=" + id,
+		"-e", "LAB_RELEASES=" + clusterlab.Releases(s), "-e", "CRUCIBLE_CONTEXT=" + s.Context, "-e", "HOME=/tmp"}
 	if u := userFlag(); u != "" {
 		args = append(args, "--user", u)
 	}
@@ -152,7 +123,7 @@ func (c *Cluster) Provision(ctx context.Context, id string, bundle []byte, s ap.
 	if err := validID(id); err != nil {
 		return err
 	}
-	if err := checkSpec(s); err != nil {
+	if err := clusterlab.CheckSpec(s); err != nil {
 		return err
 	}
 	dir := filepath.Join(c.Dir, id)
@@ -189,32 +160,20 @@ func (c *Cluster) Provision(ctx context.Context, id string, bundle []byte, s ap.
 	if err := c.startToolbox(ctx, id, s); err != nil {
 		return err
 	}
-	ns := namespace(id)
+	ns := clusterlab.Namespace(id)
 	onCluster = true
-	if out, err := c.inToolbox(ctx, id, "kubectl create namespace "+ns+" && kubectl label namespace "+ns+
-		" app.kubernetes.io/managed-by=crucible crucible.lab="+id); err != nil {
+	if out, err := c.inToolbox(ctx, id, clusterlab.NamespaceScript(id)); err != nil {
 		return fmt.Errorf("creating namespace %s: %w: %s", ns, err, tail(out))
 	}
 	for _, ch := range s.Charts {
-		values := ""
-		if ch.Values != "" {
-			values = " -f /lab/" + ch.Values
-		}
-		work := "/tmp/charts/" + ch.Name // /lab is read-only; helm dependency build writes into the chart
-		out, err := c.inToolbox(ctx, id, "rm -rf "+work+" && mkdir -p /tmp/charts && cp -r /lab/"+ch.Path+" "+work+
-			" && helm dependency build "+work+" >/dev/null && helm template --include-crds "+ch.Name+" "+work+" -n "+ns+values)
+		out, err := c.inToolbox(ctx, id, clusterlab.RenderScript(ch, ns))
 		if err != nil {
 			return fmt.Errorf("rendering chart %s: %w: %s", ch.Name, err, tail(out))
 		}
-		if !s.ClusterWide {
-			for _, m := range kindLine.FindAllStringSubmatch(string(out), -1) {
-				if ap.ClusterScopedKinds[m[1]] {
-					return fmt.Errorf("chart %s creates a %s, which is cluster-wide, but this lab doesn't declare cluster_wide; tell the training's editors", ch.Name, m[1])
-				}
-			}
+		if err := clusterlab.CheckRendered(ch.Name, out, s.ClusterWide); err != nil {
+			return err
 		}
-		if out, err := c.inToolbox(ctx, id, fmt.Sprintf("helm upgrade --install %s %s -n %s%s --wait --timeout %ds",
-			ch.Name, work, ns, values, ch.TimeoutS)); err != nil {
+		if out, err := c.inToolbox(ctx, id, clusterlab.InstallScript(ch, ns)); err != nil {
 			return fmt.Errorf("installing chart %s: %w: %s", ch.Name, err, tail(out))
 		}
 	}
@@ -233,7 +192,7 @@ func (c *Cluster) Destroy(ctx context.Context, id string) error {
 		return os.RemoveAll(dir)
 	}
 	var s ap.ClusterSpec
-	if err != nil || json.Unmarshal(raw, &s) != nil || checkSpec(s) != nil {
+	if err != nil || json.Unmarshal(raw, &s) != nil || clusterlab.CheckSpec(s) != nil {
 		return fmt.Errorf("lab %s: unreadable or invalid cluster spec", id)
 	}
 	if gone := c.unreachable(id, s); gone != "" { // nothing left to uninstall through: forget the lab on this laptop
@@ -255,12 +214,7 @@ func (c *Cluster) Destroy(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	var script strings.Builder
-	for _, ch := range slices.Backward(s.Charts) {
-		fmt.Fprintf(&script, "helm uninstall %s -n %s --wait --ignore-not-found; ", ch.Name, namespace(id))
-	}
-	fmt.Fprintf(&script, "kubectl delete namespace %s --ignore-not-found --wait=true --timeout=5m", namespace(id))
-	if out, err := c.inToolbox(ctx, id, script.String()); err != nil {
+	if out, err := c.inToolbox(ctx, id, clusterlab.UninstallScript(s, clusterlab.Namespace(id))); err != nil {
 		return fmt.Errorf("removing lab %s from %s: %w: %s", id, s.Context, err, tail(out))
 	}
 	_, _ = c.run(ctx, "rm", "-f", container(id))

@@ -9,7 +9,13 @@ spec:
     metadata: { labels: { app: crucible } }
     spec:
       serviceAccountName: crucible
+      priorityClassName: crucible-platform
       automountServiceAccountToken: {{ .Values.clusterLabs.enabled }}
+      # The node's metadata hop limit is 1, so only the host network gets the node role, which the API (lab roles,
+      # blobs) and the restore init container (snapshots) need. Port 8080 is free on the node and closed by its
+      # security group; Recreate means two pods never hold it at once.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
       {{- with .Values.image.pullSecret }}
       imagePullSecrets:
         - name: {{ . }}
@@ -91,6 +97,15 @@ spec:
             {{- end }}
             {{- with .Values.toolboxImage }}
             - { name: CRUCIBLE_TOOLBOX_IMAGE, value: {{ . | quote }} }
+            {{- end }}
+            {{- if .Values.hostedClusterLabs.enabled }}
+            {{- if or (not .Values.clusterLabs.enabled) (not .Values.toolboxImage) }}{{ fail "hostedClusterLabs.enabled needs clusterLabs.enabled and toolboxImage: each lab's vCluster and toolbox run in Crucible's cluster" }}{{ end }}
+            {{- if lt (.Values.hostedClusterLabs.maxLabs | int) 1 }}{{ fail "hostedClusterLabs.maxLabs must be at least 1 (switch hosted cluster labs off with hostedClusterLabs.enabled=false)" }}{{ end }}
+            - { name: CRUCIBLE_HOSTED_CLUSTER_LABS, value: "1" }
+            - { name: CRUCIBLE_HOSTED_CLUSTER_MAX_LABS, value: {{ .Values.hostedClusterLabs.maxLabs | int | quote }} }
+            - { name: CRUCIBLE_HOSTED_CLUSTER_MAX_LAB, value: {{ include "crucible.sizes" .Values.hostedClusterLabs.maxLab | quote }} }
+            - { name: CRUCIBLE_HOSTED_CLUSTER_SYSTEM_RESERVE, value: {{ include "crucible.sizes" .Values.hostedClusterLabs.systemReserve | quote }} }
+            - { name: CRUCIBLE_NAMESPACE, value: {{ .Release.Namespace | quote }} }   # Crucible's own pods: kept out of the room for labs
             {{- end }}
             {{- if .Values.awsLabs.enabled }}
             {{- if not .Values.clusterLabs.enabled }}{{ fail "awsLabs.enabled needs clusterLabs.enabled: the workspace and terraform pods run in the cluster" }}{{ end }}

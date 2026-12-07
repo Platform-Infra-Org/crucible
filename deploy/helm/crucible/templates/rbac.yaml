@@ -367,6 +367,36 @@ spec:
   policyName: crucible-lab-external-ips
   validationActions: [Deny]
 ---
+# Hosted cluster labs: k3s's Traefik reads routing objects from every namespace, not only through Crucible's Gateway. In
+# a lab-* namespace nobody may create or change one, cluster admins included: a Gateway of its own (its own listeners,
+# past allowedRoutes), Traefik's IngressRoute (any hostname, no sign-in), IngressRouteTCP (HostSNI(`*`) on :80 runs
+# before every HTTP router, so it takes the whole entrypoint), a TLSStore or TLSOption named default (the install's
+# certificate and TLS settings), and the same in Traefik v2's traefik.containo.us. With lab web on, Crucible's own HTTP
+# route and forwardAuth objects pass here, and the lab web guard limits them to Crucible. RBAC grants a lab none of
+# these and a vCluster syncs none out; this is the fence behind it. Not deletes, nor status subresources.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: crucible-lab-routes }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [gateway.networking.k8s.io, traefik.io, traefik.containo.us], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: ["*"] }
+      - { apiGroups: [networking.k8s.io], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [ingresses] }
+  matchConditions:
+    - name: lab-namespaces
+      expression: "request.namespace.startsWith('lab-')"
+  validations:
+    - expression: {{ if $labWeb }}"request.resource.group in ['gateway.networking.k8s.io', 'traefik.io', 'networking.k8s.io'] && request.resource.resource in ['httproutes', 'middlewares', 'ingresses']"{{ else }}"false"{{ end }}
+      message: a lab namespace takes no other routing objects (Gateways, Traefik's IngressRoutes, TCP and UDP routes, TLS stores and options); only Crucible's lab web route opens a lab
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: crucible-lab-routes }
+spec:
+  policyName: crucible-lab-routes
+  validationActions: [Deny]
+---
 # Hosted cluster labs: Crucible runs a lab's checks and terminals in its pod `lab`, so in a lab-* namespace only Crucible
 # may create that pod or change it (its image, its containers, an ephemeral container, an owner that adopts it). A
 # namespace lab's trainee, who may write pods, could otherwise put a pod of their own in its place and forge the checks.

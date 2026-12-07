@@ -65,7 +65,11 @@ Instead of the installer pod and the vCluster:
 - **Admission, for both kinds** (the trainee here holds pod and service writes): a Service in `lab-*` may not set
   `spec.externalIPs` (policy `crucible-lab-external-ips`: kube-proxy would capture that address for every pod on the
   node, CVE-2020-8554) nor be of `type: ExternalName` (same policy: as a lab web route's backend it would turn Traefik
-  into a proxy to any name); the toolbox pod `lab` may be created or changed only by Crucible's service account (Crucible
+  into a proxy to any name); nothing in `gateway.networking.k8s.io`, `traefik.io` or `traefik.containo.us`, nor an
+  Ingress, may be created or changed in `lab-*` (policy `crucible-lab-routes`, cluster admins included: Traefik reads
+  its own IngressRoutes, TCP routes and TLS stores from every namespace, and an IngressRouteTCP on ``HostSNI(`*`)`` would
+  take all of port 80), except, with lab web on, the HTTPRoutes, Middlewares and Ingresses `crucible-lab-web` then
+  limits to Crucible; the toolbox pod `lab` may be created or changed only by Crucible's service account (Crucible
   runs checks in it, so a trainee's own pod named `lab` would forge results).
 - Ending the lab deletes the namespace, as today.
 
@@ -242,7 +246,8 @@ DNS and a wildcard certificate exist, which this spec leaves out).
   a NetworkPolicy, an Ingress, an HTTPRoute, a Middleware, an EndpointSlice, a namespace, a RoleBinding to a stronger
   role, changing the quota or limits, and reading another namespace or nodes; quota, reserved priorities and baseline
   Pod Security hold; every new admission policy refuses what it should (binding shapes, `crucible-lab-toolbox`:
-  `kubectl run lab`, an image patch and an ephemeral container, even as cluster-admin; `crucible-lab-external-ips`;
+  `kubectl run lab`, an image patch and an ephemeral container, even as cluster-admin; `crucible-lab-external-ips`; `crucible-lab-routes` (a Gateway, an IngressRoute, an
+  IngressRouteTCP and a TLSStore as cluster-admin);
   `crucible-lab-web` against cluster-admin; `crucible-lab-web-route` against Crucible itself for another lab's
   hostname, a deeper name, no hostname or another parent; `crucible-lab-web-endpoints` against cluster-admin, while the
   controllers still give the chart's Service its endpoints); usage reads reserved, requested and live. The route is

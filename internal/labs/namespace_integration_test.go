@@ -23,6 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -279,6 +280,29 @@ kubectl delete deployment spark --wait=false`)
 		refused(t, err, onlyCrucible)
 		_, err = admin.NetworkingV1().Ingresses(ns).Create(ctx, ingress(), dry)
 		refused(t, err, onlyCrucible)
+		// Every other routing object Traefik reads, cluster-admin included: a Gateway of its own (past allowedRoutes),
+		// Traefik's IngressRoute (any hostname, no sign-in), IngressRouteTCP (HostSNI(`*`) takes all of :80 before any
+		// HTTP router) and TLSStore (a "default" one replaces the certificate).
+		const noOther = "a lab namespace takes no other routing objects"
+		for _, o := range []struct {
+			gvr  schema.GroupVersionResource
+			kind string
+			spec map[string]any
+		}{
+			{schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gateways"}, "Gateway",
+				map[string]any{"gatewayClassName": "traefik", "listeners": []any{map[string]any{"name": "web", "port": int64(8000), "protocol": "HTTP"}}}},
+			{schema.GroupVersionResource{Group: "traefik.io", Version: "v1alpha1", Resource: "ingressroutes"}, "IngressRoute",
+				map[string]any{"routes": []any{map[string]any{"match": "Host(`localhost`)", "kind": "Rule", "services": []any{map[string]any{"name": "hearth", "port": int64(80)}}}}}},
+			{schema.GroupVersionResource{Group: "traefik.io", Version: "v1alpha1", Resource: "ingressroutetcps"}, "IngressRouteTCP",
+				map[string]any{"entryPoints": []any{"web"}, "routes": []any{map[string]any{"match": "HostSNI(`*`)", "services": []any{map[string]any{"name": "hearth", "port": int64(80)}}}}}},
+			{schema.GroupVersionResource{Group: "traefik.io", Version: "v1alpha1", Resource: "tlsstores"}, "TLSStore",
+				map[string]any{"defaultCertificate": map[string]any{"secretName": "mine"}}},
+		} {
+			u := &unstructured.Unstructured{Object: map[string]any{"apiVersion": o.gvr.GroupVersion().String(), "kind": o.kind,
+				"metadata": map[string]any{"name": "default"}, "spec": o.spec}}
+			_, err = adminDyn.Resource(o.gvr).Namespace(ns).Create(ctx, u, dry)
+			refused(t, err, noOther)
+		}
 		// Crucible itself: another lab's hostname, a name a level deeper, no hostname, another parent are refused.
 		const hostnames = "a lab's route may claim only its own hostnames"
 		for _, host := range []string{"hearth-" + theirs.ID + ".lab.localhost", "a.x-" + inst.ID + ".lab.localhost", "x-" + inst.ID + ".evil.localhost"} {

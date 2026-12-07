@@ -310,6 +310,17 @@ if grep -qE 'pods/\*|pods/status|pods/binding|DELETE' <<<"$lbox"; then echo "cru
 named ValidatingAdmissionPolicyBinding crucible-lab-toolbox | grep -A1 'policyName: crucible-lab-toolbox' | grep -q 'validationActions: \[Deny\]' ||
   { echo "missing: the toolbox guard's binding"; exit 1; }
 named ValidatingAdmissionPolicyBinding crucible-lab-external-ips | grep -q 'validationActions: \[Deny\]' || { echo "missing: the externalIPs guard's binding"; exit 1; }
+# No routing object Traefik reads may land in a lab namespace (every type in the Gateway API and Traefik groups, and
+# Ingresses), cluster admins included; without lab web, not even Crucible's own.
+lr=$(named ValidatingAdmissionPolicy crucible-lab-routes | grep -v '^ *#')
+for want in 'failurePolicy: Fail' \
+  'apiGroups: \[gateway.networking.k8s.io, traefik.io, traefik.containo.us\], apiVersions: \["\*"\], operations: \[CREATE, UPDATE\], resources: \["\*"\]' \
+  'apiGroups: \[networking.k8s.io\], apiVersions: \[v1\], operations: \[CREATE, UPDATE\], resources: \[ingresses\]' \
+  "expression: \"request.namespace.startsWith('lab-')\"" 'expression: "false"'; do
+  grep -q -- "$want" <<<"$lr" || { echo "crucible-lab-routes: missing $want"; exit 1; }
+done
+grep -qE 'DELETE|/status|username' <<<"$lr" && { echo "crucible-lab-routes: never deletes nor status, and applies to everyone"; exit 1; }
+named ValidatingAdmissionPolicyBinding crucible-lab-routes | grep -q 'validationActions: \[Deny\]' || { echo "missing: the routing objects guard's binding"; exit 1; }
 if err=$(helm template t "$chart" $base --set hostedClusterLabs.enabled=true 2>&1 >/dev/null); then echo "hosted cluster labs need toolboxImage"; exit 1; fi
 grep -q 'hostedClusterLabs.enabled needs' <<<"$err" || { echo "hosted without toolboxImage failed, but not by the guard"; exit 1; }
 if helm template t "$chart" $hosted --set clusterLabs.enabled=false >/dev/null 2>&1; then echo "hosted cluster labs need clusterLabs.enabled"; exit 1; fi
@@ -361,6 +372,8 @@ for want in 'failurePolicy: Fail' \
 done
 grep -qE 'DELETE|/status' <<<"$p" && { echo "crucible-lab-web: never deletes (the namespace's own deletion) nor status"; exit 1; }
 grep -q 'crucible-api-only' <<<"$p" && { echo "crucible-lab-web applies to everyone, not only Crucible"; exit 1; }
+named ValidatingAdmissionPolicy crucible-lab-routes | grep -qF "expression: \"request.resource.group in ['gateway.networking.k8s.io', 'traefik.io', 'networking.k8s.io'] && request.resource.resource in ['httproutes', 'middlewares', 'ingresses']\"" ||
+  { echo "crucible-lab-routes: with lab web, only Crucible's own route objects pass (crucible-lab-web then limits them to Crucible)"; exit 1; }
 p=$(named ValidatingAdmissionPolicy crucible-lab-web-route | grep -v '^ *#')
 for want in 'failurePolicy: Fail' 'operations: \[CREATE, UPDATE\], resources: \[httproutes\] }' "expression: \"request.namespace.startsWith('lab-')\"" \
   "expression: \"'-' + request.namespace.substring(4) + '.lab.localhost'\"" \

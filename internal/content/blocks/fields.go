@@ -71,6 +71,7 @@ var Fields = map[string]Field{
 
 	"ClusterLab.charts":       {Required: true, Description: "The charts to install, in order. Each becomes a Helm release in the lab's namespace."},
 	"ClusterLab.cluster_wide": {Description: "Allow the charts to create cluster-wide resources (CRDs, ClusterRoles, Namespaces and the like). Default: refused."},
+	"ClusterLab.resources":    {Description: "On Crucible's cluster only: how much room the lab gets (cpu, memory, cpu_limit, memory_limit, storage, pods). Anything left out takes the default."},
 
 	"ClusterChart.name":    {Required: true, Description: "The release name: lowercase letters, digits and dashes, at most 53 characters. Ready checks name it."},
 	"ClusterChart.path":    {Required: true, Description: "The chart folder, relative to the lab folder; it needs a Chart.yaml."},

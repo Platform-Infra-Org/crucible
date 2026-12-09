@@ -86,7 +86,8 @@ by both the agent and the server, so the two paths cannot drift.
 (`rbac.clusterRole.enabled: false`) and nothing synced from the host that needs one (storage classes, CSI, nodes,
 ingress classes off); no persistence (`emptyDir`, a lab is ephemeral); telemetry off; no chart-made quota, limit
 range or network policy (Crucible's apply); syncer and CoreDNS resources sized for the quota; the control-plane pod
-label above. The image build renders the chart with these values and fails if the output contains a
+label above; CoreDNS forwards to the host's kube-dns (`networking.advanced.fallbackHostCluster`), since its own
+`dnsPolicy: Default` would send it to the node's resolver, a private address the lab policy blocks. The image build renders the chart with these values and fails if the output contains a
 `ClusterRole`, `ClusterRoleBinding` or any object outside the release namespace.
 
 ## 2. Server

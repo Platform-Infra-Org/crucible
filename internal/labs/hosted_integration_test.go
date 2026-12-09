@@ -159,6 +159,14 @@ sleep 10`)
 			return "kubectl -n scratch exec probe -- sh -c 'echo | nc -w 4 " + host + " " + port + "'"
 		}
 		run(t, true, reach("1.1.1.1", "443")) // control: "unreachable" below must mean blocked
+		// Names resolve too: the vCluster's CoreDNS forwards to the host's kube-dns, not the node's resolver (on EC2 the
+		// VPC's, a private address the lab policy blocks, so every lookup failed with "server misbehaving"). kind can't
+		// show that failure (its node resolver is DNATed to a local address, past the policy), so the Corefile is checked.
+		corefile := run(t, true, "kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}'")
+		if !strings.Contains(corefile, "forward . ") || strings.Contains(corefile, "/etc/resolv.conf") {
+			t.Fatalf("the vCluster's CoreDNS must forward to the host's kube-dns, not the node's resolver:\n%s", corefile)
+		}
+		run(t, true, "kubectl -n scratch exec probe -- nslookup github.com")
 		for _, hp := range [][2]string{
 			{"169.254.169.254", "80"},                            // IMDS (cluster-check's stand-in on the node)
 			{os.Getenv("CRUCIBLE_TEST_PROBE_IP"), "80"},          // a neighbour pod

@@ -22,6 +22,11 @@ sync:
     csiStorageCapacities: { enabled: false }
     nodes: { enabled: false }
     ingressClasses: { enabled: false }
+networking:
+  advanced:
+    # The vCluster's CoreDNS runs with dnsPolicy Default, so it would forward to the node's resolver (the VPC's, a
+    # private address the lab NetworkPolicy blocks) and every name would fail. The host's kube-dns is allowed.
+    fallbackHostCluster: true
 policies:
   resourceQuota: { enabled: false }
   limitRange: { enabled: false }
